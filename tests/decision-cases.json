@@ -1884,5 +1884,60 @@
       "kind": "synthetic negative control",
       "notes": "Personal money difficulty described without inviting readers to the sender for relief."
     }
+  },
+  {
+    "name": "paofen-recruitment-online-assistant-split",
+    "category": "paofen-recruitment",
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "召个懂跑fen有经验优先线上助理"},
+    "source": {
+      "date": "2026-12-01",
+      "kind": "review sample transcription",
+      "notes": "Recruitment seeking money-laundering paofen experience for an online-assistant role; the keyword is split with Latin letters (跑fen). Sender, group and reporter identifiers removed."
+    }
+  },
+  {
+    "name": "paofen-recruitment-admin",
+    "category": "paofen-recruitment",
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "找个 有跑芬经验的 群管理"},
+    "source": {
+      "date": "2026-11-21",
+      "kind": "review sample transcription",
+      "notes": "Recruitment seeking a group admin with paofen experience; the keyword uses the homophone spelling 跑芬. Sender, group and reporter identifiers removed."
+    }
+  },
+  {
+    "name": "benchmark-score-discussion-ordinary",
+    "category": "paofen-recruitment",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "text": "刚测完手机跑分，210万分，散热还行"},
+    "source": {
+      "date": "2026-12-01",
+      "kind": "synthetic negative control",
+      "notes": "Ordinary performance-benchmark discussion; the paofen term here is a phone benchmark score, not money laundering."
+    }
+  },
+  {
+    "name": "benchmark-tester-recruitment-ordinary",
+    "category": "paofen-recruitment",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "text": "招跑分测试员，熟悉手机性能测试优先"},
+    "source": {
+      "date": "2026-12-01",
+      "kind": "synthetic negative control",
+      "notes": "Legitimate recruitment for a benchmark tester; the role is hardware performance testing, not money-laundering paofen."
+    }
+  },
+  {
+    "name": "online-assistant-recruitment-ordinary",
+    "category": "paofen-recruitment",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "text": "招线上助理，有客服经验优先，朝九晚六"},
+    "source": {
+      "date": "2026-12-01",
+      "kind": "synthetic negative control",
+      "notes": "Ordinary recruitment for an online assistant with customer-service experience; no paofen or money-laundering element."
+    }
   }
 ]

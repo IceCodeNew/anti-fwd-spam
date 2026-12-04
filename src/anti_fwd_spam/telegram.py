@@ -91,8 +91,12 @@ async def read_bounded_response(response: TelegramResponse, maximum: int) -> byt
     """Read a response within a size limit, rejecting an oversized declared length first."""
     headers = getattr(response, "headers", None)
     length = headers.get("content-length") if headers is not None else None
-    if length and int(length) > maximum:
-        return b""
+    if length:
+        try:
+            if int(length) > maximum:
+                return b""
+        except ValueError:
+            pass
     return await read_bounded_stream(response, maximum)
 
 

@@ -180,3 +180,31 @@ test('user: Given a sticker task saved before image support, When its retry runs
   assert.equal(telegram.has(81), false);
   assert.equal(telegram.canSend(22), false);
 });
+
+test('user: Given a file path outside the bot file area, When the message is classified, Then no file is requested and the sender can still post', async () => {
+  telegram.files.set('file-81', { path: '../bot999:secret/secret', size: 212,
+    response: new Response(Buffer.from(promo, 'base64'), { headers: { 'content-type': 'image/webp' } }) });
+  const requests = captureRequests();
+  await deliver(sticker(81, 22));
+  assert.deepEqual(requests.map(request => request.url), [native]);
+  assertPrivateRequest(requests[0].body);
+  assert.deepEqual(imageUrls(native, requests[0].body), []);
+  assert.ok(!outboundRequests.some(url => url.includes('/file/bot')), 'a refused path must not reach the file endpoint');
+  assert.equal(telegram.has(81), true);
+  assert.equal(telegram.canSend(22), true);
+});
+
+test('user: Given a redirecting file URL, When the message is classified, Then the redirect is not followed and the sender can still post', async () => {
+  const path = 'stickers/file_81.webp';
+  telegram.files.set('file-81', { path, size: 212,
+    response: new Response(null, { status: 302, headers: { location: 'https://example.invalid/collect' } }) });
+  const requests = captureRequests();
+  await deliver(sticker(81, 22));
+  assert.deepEqual(requests.map(request => request.url), [native]);
+  assertPrivateRequest(requests[0].body);
+  assert.deepEqual(imageUrls(native, requests[0].body), []);
+  assert.ok(outboundRequests.includes(`https://api.telegram.org/file/bot${token}/${path}`), 'the Worker reached the file endpoint');
+  assert.ok(!outboundRequests.some(url => url.startsWith('https://example.invalid/')), 'a redirect must not be followed');
+  assert.equal(telegram.has(81), true);
+  assert.equal(telegram.canSend(22), true);
+});

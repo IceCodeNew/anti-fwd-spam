@@ -1,18 +1,18 @@
 # Operations
 
-This page covers routine moderation, false-positive recovery, troubleshooting, and data handling after deployment. The stable routing and protection rules live in the [behavior contract](behavior.md); do not use this page as a second implementation specification.
+This page covers routine moderation, false-positive recovery, troubleshooting, and data handling after deployment. The stable routing and protection rules live in the [behavior contract](behavior.md). Do not use this page as a second implementation specification.
 
 ## Reports and sources
 
 Use an identity in `REPORTER_IDS` to reply to a spam message and mention the bot. The bot can remove the target, ban its sender, and clean eligible indexed history. An unlisted valid reply report records evidence without automatic punishment. A group owner or administrator remains protected from automatic bans, but a trusted report can still delete its explicit target.
 
-Use `/bs @source_bot` to register a source bot, including a guest bot that sends messages directly. A named command registers the source only, even when sent as a reply. To register and immediately report a direct bot sender, reply to its message with bare `/bs`; no username lookup is needed. Bare `/bs` on an inline message still handles both its sender and inline source. Use the complete `https://t.me/addstickers/<set_name>` URL with `/bs` to register a sticker set. See [the behavior contract](behavior.md) for authorization and retry outcomes.
+Use `/bs @source_bot` to register a source bot, including a guest bot that sends messages directly. A named command registers the source only, even when sent as a reply. To register and immediately report a direct bot sender, reply to its message with bare `/bs`; no username lookup is needed. Bare `/bs` on an inline message handles both its sender and inline source. Use the complete `https://t.me/addstickers/<set_name>` URL with `/bs` to register a sticker set. See [the behavior contract](behavior.md) for authorization and retry outcomes.
 
 ## External review of unlisted reports
 
 With `REVIEW_SECRET` configured (see [setup](setup.md#optional-external-review-of-unlisted-reports)), a reviewer works the queue over HTTPS. Nothing inside Telegram announces new entries, so poll the queue on a schedule. An AI agent service that holds the secret, such as Muse, can poll, judge, and resolve entries unattended.
 
-Smoke-test the connection once, interactively, before leaving a reviewer — especially an agent — to work unattended. An agent platform may gate the agent's first call to the Worker behind an interactive approval, above all the `POST` that records a verdict. If that approval is first requested during a scheduled background run, nobody may see the prompt: verdicts stall while queue entries expire. Run both calls once and approve any prompt the platform shows:
+Smoke-test the connection once, interactively, before you leave a reviewer, especially an agent, to work unattended. An agent platform may gate the agent's first call to the Worker behind an interactive approval, above all the `POST` that records a verdict. If that approval is first requested during a scheduled background run, nobody may see the prompt: verdicts stall while queue entries expire. Run both calls once and approve any prompt the platform shows:
 
 ```bash
 curl --silent --show-error \
@@ -26,7 +26,7 @@ curl --silent --show-error -X POST \
   "$WORKER_URL/reviews/resolve"
 ```
 
-The first call returns `200`. The second returns `404` with `review not found`. The probe ID `999999999999` sits far above the update IDs this bot has received, so it cannot belong to a queued report; the call still exercises the full write path — authentication, the storage lookup, and any approval the platform requires — without recording a verdict or moderating anything. Never probe with an ID that appears in the pending list; a verdict for a queued ID is acted on. Zero or negative IDs do not work as probes: the endpoint rejects them as invalid before any storage access, so a `400` from them proves nothing about the write path. The smoke test passes when both calls complete with these results and no approval prompt remains.
+The first call returns `200`. The second returns `404` with `review not found`. The probe ID `999999999999` sits far above the update IDs this bot has received, so it cannot belong to a queued report. The call still exercises the full write path: authentication, the storage lookup, and any approval the platform requires. It records no verdict and moderates nothing. Never probe with an ID that appears in the pending list; a verdict for a queued ID is acted on. Zero or negative IDs do not work as probes. The endpoint rejects them as invalid before any storage access, so a `400` from them proves nothing about the write path. The smoke test passes when both calls complete with these results and no approval prompt remains.
 
 ```bash
 curl --silent --show-error \
@@ -34,7 +34,7 @@ curl --silent --show-error \
   "$WORKER_URL/reviews/pending?limit=20"
 ```
 
-Each entry shows the report's `update_id`, the target's chat and message IDs, the sender and reporter IDs, and the reported message's bounded content. Judge the content by the same standard as model classification: the current sender promoting an offer or recruiting is spam; warnings, reports, and discussion about an offer are not.
+Each entry shows the report's `update_id`, the target's chat and message IDs, the sender and reporter IDs, and the reported message's bounded content. The `limit` parameter accepts 1 to 100 and defaults to 20. Judge the content by the same standard as model classification. The current sender promoting an offer or recruiting is spam; warnings, reports, and discussion about an offer are not.
 
 Record the verdict with the same `update_id`:
 
@@ -46,7 +46,7 @@ curl --silent --show-error -X POST \
   "$WORKER_URL/reviews/resolve"
 ```
 
-Use `"spam"` or `"not_spam"`. A spam verdict carries the full weight of a listed report. The sender is banned, eligible indexed history is cleaned, and the reported message is deleted. A queued bare `/bs` also registers its source or sticker. Administrators and owners are not banned, but their explicitly reported message can still be deleted, exactly as with a listed report. Judge accordingly: return `spam` only when you would stand behind a listed reporter's ban. Work the queue promptly: entries expire with report evidence (three days), and an expired report can no longer be acted on. A `503` response means a temporary failure during moderation and the entry is still pending; retry the same verdict later, and confirmed steps are not repeated. Entries can also be inspected directly in D1 (`pending_reviews` table), but resolve them through the endpoint so the verdict, outcome, and payload cleanup stay consistent.
+Use `"spam"` or `"not_spam"`. A spam verdict carries the full weight of a listed report. The sender is banned, eligible indexed history is cleaned, and the reported message is deleted. A queued bare `/bs` also registers its source or sticker. Administrators and owners are not banned, but their explicitly reported message can still be deleted, exactly as with a listed report. Judge accordingly: return `spam` only when you would stand behind a listed reporter's ban. Work the queue promptly: entries expire with report evidence after three days, and an expired report can no longer be acted on. A `503` response means a temporary failure during moderation and the entry is still pending; retry the same verdict later, and confirmed steps are not repeated. Entries can also be inspected directly in D1 (the `pending_reviews` table), but resolve them through the endpoint so the verdict, outcome, and payload cleanup stay consistent.
 
 Listed reporters' acted reports are available as read-only samples for rule learning. Each sample carries the same bounded content as a queue entry, plus the outcome the direct moderation recorded:
 
@@ -62,7 +62,7 @@ Samples drive no moderation. An agent can study them alongside judged queue entr
 
 Ordinary message filtering deletes the triggering message and can permanently mute a human sender without adding an account blacklist entry. Join-profile filtering instead permanently bans the matched new member and deletes the join notice, recording the confirmed account ban. Administrators and group owners are protected. Deleted messages cannot be restored.
 
-To undo an account ban or permanent mute, use an identity in `REPORTER_IDS`, or an administrator of the affected supergroup, to send `/allow @username` or `/allow <account ID>` in that supergroup. Known usernames are retained on confirmed account bans and checked against that account's current numeric profile. Prefer the numeric ID for legacy entries without a name, renamed or ambiguous accounts, or when Telegram cannot resolve the identity. A reporter-issued command removes this bot's account entry and the matching shared source entry; an administrator-issued command leaves both entries in place. Either form unbans a kicked account or lifts a restricted member's personal restrictions in the current group. It does not automatically add a removed account back, change group-wide default permissions, or affect other groups' bans/restrictions, other bots' account entries, or sticker lists. This is not a lasting exemption from future advertisements or new reports.
+To undo an account ban or permanent mute, use an identity in `REPORTER_IDS`, or an administrator of the affected supergroup, to send `/allow @username` or `/allow <account ID>` in that supergroup. Known usernames are retained on confirmed account bans and checked against that account's current numeric profile. Prefer the numeric ID for legacy entries without a name, renamed or ambiguous accounts, or when Telegram cannot resolve the identity. A reporter-issued command removes this bot's account entry and the matching shared source entry. An administrator-issued command leaves both entries in place. Either form unbans a kicked account or lifts a restricted member's personal restrictions in the current group. It does not automatically add a removed account back or change group-wide default permissions. It does not affect other groups' bans and restrictions, other bots' account entries, or sticker lists. This is not a lasting exemption from future advertisements or new reports.
 
 Inspect D1 in the Cloudflare dashboard. Replace the example IDs with the moderation bot ID and the value from your database:
 
@@ -86,7 +86,7 @@ DELETE FROM blacklisted_stickers
 WHERE bot_id = 123456789 AND file_unique_id = 'example_unique_id';
 ```
 
-Manual database removal affects future filtering; lift its existing Telegram restriction separately. `/allow` handles account-ban and mute recovery together with list removal; confirmed recovery is not repeated during cleanup retries. If the command reports uncertain recovery, inspect membership/permissions before sending a new command; the old request will not blindly repeat a permission-changing operation. Keep member information private when viewing or exporting D1 data.
+Manual database removal affects future filtering. Lift an existing Telegram restriction separately. `/allow` handles account-ban and mute recovery together with list removal; confirmed recovery is not repeated during cleanup retries. If the command reports uncertain recovery, inspect membership and permissions before you send a new command. The old request will not blindly repeat a permission-changing operation. Keep member information private when you view or export D1 data.
 
 ## Delivery and troubleshooting
 
@@ -97,7 +97,7 @@ curl --silent --show-error --fail-with-body \
   "https://api.telegram.org/bot${BOT_TOKEN}/getWebhookInfo"
 ```
 
-`result.url` should be the Worker URL ending in `/webhook`. A growing update backlog or a new `last_error_message` requires checking Worker logs. To intercept unsolicited messages from other bots, including guest bots, the receiving moderation bot must have Bot-to-Bot Communication Mode enabled and satisfy Telegram's group-delivery conditions (administrator rights or disabled Group Privacy Mode). Seeing a bot message nested in a reply report does not prove its original update was delivered. Enablement is described in [setup](setup.md#telegram-bot-and-permissions).
+`result.url` should be the Worker URL ending in `/webhook`. A growing update backlog or a new `last_error_message` requires checking Worker logs. To intercept unsolicited messages from other bots, including guest bots, the moderation bot must have Bot-to-Bot Communication Mode enabled. It must also meet Telegram's group-delivery conditions: administrator rights or disabled Group Privacy Mode. Seeing a bot message nested in a reply report does not prove its original update was delivered. Enablement is described in [setup](setup.md#telegram-bot-and-permissions).
 
 | Symptom | Check |
 | --- | --- |
@@ -108,17 +108,17 @@ curl --silent --show-error --fail-with-body \
 | `ban confirmation failed` or `mute retry skipped` | Check membership manually before retrying a report. |
 | History cleanup is incomplete | Telegram and the index only cover messages the bot received within the retention window. |
 | Model classification does not run | Check for a supported Luna provider key in [setup](setup.md#optional-model-provider). Deployments with only retired Jev-provider keys need [migration](setup.md#compatibility-and-migration). |
-| A different model runs than expected | Supported keys select Luna. Check the deployed code and [compatibility and migration](setup.md#compatibility-and-migration) when upgrading an older deployment. |
-| Model returns an error or refusal | Inspect redacted Worker logs and provider access/quota. Connection/HTTP failover stays within the fixed shared attempt budget. A completed invalid or refused answer ends classification without punishment or another provider call. Use [live model checks](decision-checks.md) with approved fixtures to test semantic behavior. |
+| A different model runs than expected | Supported keys select Luna. Check the deployed code and [compatibility and migration](setup.md#compatibility-and-migration) when you upgrade an older deployment. |
+| Model returns an error or refusal | Inspect redacted Worker logs and provider access and quota. Connection and HTTP failover stays within the fixed shared attempt budget. A completed invalid or refused answer ends classification without punishment or another provider call. Use [live model checks](decision-checks.md) with approved fixtures to test semantic behavior. |
 | Model usage incurs unexpected charges | Check provider billing and limits. The Experiential `:free` route stops when its allowance is exhausted. Failover can advance to configured paid providers. See [setup](setup.md#failover-and-costs). |
 | Storage errors | Check the `REPORTS` binding, migrations, and D1 limits. |
 
 ## Privacy and retention
 
-When classification is enabled, the configured provider receives bounded text context and selected profile data. A message containing a sticker can also send the static sticker image or the thumbnail of an animated or video sticker. The Worker retrieves the file from Telegram and sends image bytes to the provider. Review the provider’s terms for image processing and retention before enabling classification.
+When classification is enabled, the configured provider receives bounded text context and selected profile data. A message containing a sticker can also send the current sticker image, or the thumbnail of an animated or video sticker. The Worker retrieves the file from Telegram and sends the image bytes to the provider. Image bytes stay in memory. Review the provider's terms for image processing and retention before you enable classification.
 
-A pending classification task keeps the selected Telegram file ID so it can retrieve the sticker again on retry. Image bytes stay in memory.
+A pending classification task keeps the selected Telegram file ID so it can retrieve the sticker again on retry. The file ID is cleared with the rest of the model input when classification ends.
 
-D1 keeps reports, temporary processing records, and moderation progress for a limited retention period. The recent-message index stores identifiers and timestamps rather than message text; pending model tasks may temporarily retain submitted content until classification finishes, and pending review entries retain a reported message's bounded content until the review resolves or expires. Source, account, and sticker blacklists remain until removed. Member-activity counters persist after their observations expire, capped at the maturity threshold; changing the message index window changes how quickly that threshold can be earned. Exact retention constants are maintained in `src/anti_fwd_spam/evidence.py` and cleanup is performed by the scheduled Worker trigger.
+D1 keeps reports, temporary processing records, and moderation progress for a limited retention period. The recent-message index stores identifiers and timestamps rather than message text. Pending model tasks may temporarily retain submitted content until classification finishes. Pending review entries retain a reported message's bounded content until the review resolves or expires. Source, account, and sticker blacklists remain until removed. Member-activity counters persist after their observations expire, capped at the maturity threshold; changing the message index window changes how quickly that threshold can be earned. Exact retention constants are maintained in `src/anti_fwd_spam/evidence.py` and cleanup is performed by the scheduled Worker trigger.
 
 Keep tokens, secrets, member IDs, report JSON, and database exports out of public logs and repository files.

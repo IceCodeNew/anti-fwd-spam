@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import dataclasses
 import json
 import logging
@@ -22,13 +23,10 @@ from .constants import (
 )
 from .policy import display_name, reply_target
 from .rules import INSTRUCTIONS, JOIN_PROFILE_INSTRUCTIONS, PROFILE_HANDLE_RE
-from .telegram import TelegramError, call_method
+from .telegram import MAX_STICKER_FILE_BYTES, TelegramError, call_method, download_file, read_bounded_response
 
 if TYPE_CHECKING:
-    from .telegram import Fetch, TelegramResponse
-
-
-# Compatibility exports for existing entrypoints and tests.
+    from .telegram import Fetch
 
 
 @dataclasses.dataclass(frozen=True)
@@ -255,8 +253,43 @@ async def sender_bio(fetcher: Fetch, token: str, user_id: int) -> str | None:
     return (await user_profile(fetcher, token, user_id))[1]
 
 
+def sticker_file_id(message: dict[str, object]) -> str | None:
+    """Select the current static sticker or its still thumbnail for private retrieval."""
+    sticker = message.get("sticker")
+    if not isinstance(sticker, dict):
+        return None
+    source = sticker.get("thumbnail") if sticker.get("is_video") or sticker.get("is_animated") else sticker
+    if not isinstance(source, dict):
+        return None
+    file_id = source.get("file_id")
+    return file_id if isinstance(file_id, str) and file_id else None
+
+
+async def sticker_image(fetcher: Fetch, token: str, file_id: object, *, deadline: float) -> str | None:
+    """Read bounded still-image bytes before a deadline and label the attachment by its signature."""
+    if not isinstance(file_id, str):
+        return None
+    data = await download_file(fetcher, token, file_id, MAX_STICKER_FILE_BYTES, deadline=deadline)
+    if not data:
+        return None
+    if (
+        data.startswith(b"RIFF")
+        and data[8:12] == b"WEBP"
+        and data[12:16] in {b"VP8 ", b"VP8L", b"VP8X"}
+        and int.from_bytes(data[4:8], "little") == len(data) - 8
+    ):
+        subtype = "webp"
+    elif data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9"):
+        subtype = "jpeg"
+    elif data.startswith(b"\x89PNG\r\n\x1a\n") and data.endswith(b"IEND\xaeB`\x82"):
+        subtype = "png"
+    else:
+        return None
+    return f"data:image/{subtype};base64,{base64.b64encode(data).decode('ascii')}"
+
+
 async def spam_probability(
-    fetcher: Fetch, config: ModelConfig, state: dict[str, object], *, joining: bool = False
+    fetcher: Fetch, config: ModelConfig, state: dict[str, object], *, joining: bool = False, image: str | None = None
 ) -> float | None:
     """Score an ordinary message or joining profile, retaining the provider retry policy."""
     decisions = urlsplit(config.url).hostname != "openrouter.ai"
@@ -264,12 +297,22 @@ async def spam_probability(
     instructions = JOIN_PROFILE_INSTRUCTIONS if joining else INSTRUCTIONS
     payload: dict[str, object] = {"model": config.model}
     if decisions:
-        payload.update(
-            input=json.dumps(state, ensure_ascii=False),
-            questions=[{"name": "spam", "type": "predicate", "instructions": instructions}],
-        )
+        text = json.dumps(state, ensure_ascii=False)
+        payload["questions"] = [{"name": "spam", "type": "predicate", "instructions": instructions}]
+        if image and not joining:
+            content = [{"type": "input_text", "text": text}, {"type": "input_image", "image_url": image}]
+            payload["input"] = [{"role": "user", "content": content}]
+        else:
+            payload["input"] = text
     else:
-        payload.update(state=state, questions={"spam": {"type": "noul", "instructions": instructions}})
+        payload["questions"] = {"spam": {"type": "noul", "instructions": instructions}}
+        if image and not joining:
+            payload["state"] = [
+                {"type": "text", "text": json.dumps(state, ensure_ascii=False)},
+                {"type": "image_url", "image_url": {"url": image}},
+            ]
+        else:
+            payload["state"] = state
 
     async def send_and_read() -> tuple[int, bytes]:
         response = await fetcher(
@@ -278,7 +321,7 @@ async def spam_probability(
             headers=headers,
             body=json.dumps(payload, ensure_ascii=False),
         )
-        return response.status, await _read_bounded_response(response)
+        return response.status, await read_bounded_response(response, MAX_MODEL_RESPONSE_BYTES)
 
     try:
         status, body = await asyncio.wait_for(send_and_read(), timeout=MODEL_TIMEOUT_SECONDS)
@@ -293,33 +336,6 @@ async def spam_probability(
     if status != HTTPStatus.OK:
         raise ModelRetryError(retryable=False)
     return _decode_probability(body, decisions=decisions)
-
-
-async def _read_bounded_response(response: TelegramResponse) -> bytes:
-    # The SDK exposes the underlying JavaScript stream, including nullable bodies.
-    stream = getattr(response, "body", None)
-    if stream is None:
-        return b""
-    reader = stream.getReader()
-    data = bytearray()
-    done = False
-    try:
-        if response.status != HTTPStatus.OK:
-            return b""
-        while True:
-            result = await reader.read()
-            done = bool(result.done)
-            if done:
-                return bytes(data)
-            if len(data) + result.value.byteLength > MAX_MODEL_RESPONSE_BYTES:
-                return b""
-            data.extend(result.value.to_bytes())
-    finally:
-        try:
-            if not done:
-                await reader.cancel()
-        finally:
-            reader.releaseLock()
 
 
 def _decode_probability(body: bytes, *, decisions: bool) -> float | None:

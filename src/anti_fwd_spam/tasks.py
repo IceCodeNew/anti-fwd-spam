@@ -10,13 +10,14 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 from .actions import Actions
-from .constants import MAX_PROFILE_TEXT, SPAM_THRESHOLD
+from .constants import MAX_PROFILE_TEXT, MODEL_TIMEOUT_SECONDS, SPAM_THRESHOLD
 from .evidence import MESSAGE_WINDOW_SECONDS, RETENTION_SECONDS, storage_errors
 from .model import (
     ModelRetryError,
     extract_profile_handles,
     public_profile,
     spam_probability,
+    sticker_image,
     user_profile,
 )
 from .policy import matches_spam_text, parse_update
@@ -352,12 +353,15 @@ class ModelTasks:
             spam = await self._profile_match(payload, fetcher, token, can_act=can_act)
             if spam is False and models and await can_act():
                 model = models[(task.attempts - 1) % len(models)]
+                file_id = None if joining else payload.get("sticker_file_id")
+                # Reserve the remaining lease for the provider call and the durable result.
+                deadline = now + LEASE_SECONDS - MODEL_TIMEOUT_SECONDS - 4
+                image = await sticker_image(fetcher, token, file_id, deadline=deadline)
+                if file_id and not await can_act():
+                    await self.finish(task, "done", max(now, int(time.time())))
+                    return
                 try:
-                    probability = (
-                        await spam_probability(fetcher, model, state, joining=True)
-                        if joining
-                        else await spam_probability(fetcher, model, state)
-                    )
+                    probability = await spam_probability(fetcher, model, state, joining=joining, image=image)
                 except ModelRetryError as error:
                     retry = (error.retryable or task.attempts < len(models)) and await can_act()
                     await self.finish(task, "classify" if retry else "done", max(now, int(time.time())), retry=retry)

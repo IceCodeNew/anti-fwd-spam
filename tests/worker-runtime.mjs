@@ -52,8 +52,8 @@ before(async () => {
           assert.equal(body.questions[0].name, 'spam');
           assert.equal(body.questions[0].type, 'predicate');
           assert.equal(typeof body.questions[0].instructions, 'string');
-          assert.equal(typeof body.input, 'string');
-          model.state = JSON.parse(body.input);
+          assert.ok(typeof body.input === 'string' || Array.isArray(body.input));
+          model.state = typeof body.input === 'string' ? JSON.parse(body.input) : body.input;
           assert.equal(body.state, undefined);
         } else {
           assert.equal(body.questions.spam.type, 'noul');

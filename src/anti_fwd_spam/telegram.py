@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import time
 from enum import Enum, auto
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Protocol
@@ -14,6 +16,10 @@ if TYPE_CHECKING:
 
 TELEGRAM_TIMEOUT_SECONDS = 8
 MAX_TELEGRAM_RESPONSE_BYTES = 65_536
+MAX_STICKER_FILE_BYTES = 1_048_576
+
+# Bot file paths are local identifiers; a URL, fragment or traversal means a refused response.
+PATH_SEGMENT = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]*")
 
 
 class DeleteOutcome(Enum):
@@ -48,10 +54,51 @@ class Fetch(Protocol):
         *,
         method: HTTPMethod,
         headers: dict[str, str],
-        body: str,
+        body: str | None = None,
+        redirect: str | None = None,
     ) -> Awaitable[TelegramResponse]:
         """Issue one asynchronous HTTP request."""
         ...
+
+
+async def read_bounded_stream(response: TelegramResponse, maximum: int) -> bytes:
+    """Read a successful Workers response stream, cancelling before copying an oversized chunk."""
+    stream = getattr(response, "body", None)
+    if stream is None:
+        return b""
+    reader = stream.getReader()
+    data = bytearray()
+    done = False
+    try:
+        if response.status != HTTPStatus.OK:
+            return b""
+        while True:
+            result = await reader.read()
+            done = bool(result.done)
+            if done:
+                return bytes(data)
+            if len(data) + result.value.byteLength > maximum:
+                return b""
+            data.extend(result.value.to_bytes())
+    finally:
+        try:
+            if not done:
+                await reader.cancel()
+        finally:
+            reader.releaseLock()
+
+
+async def read_bounded_response(response: TelegramResponse, maximum: int) -> bytes:
+    """Read a response within a size limit, rejecting an oversized declared length first."""
+    headers = getattr(response, "headers", None)
+    length = headers.get("content-length") if headers is not None else None
+    if length:
+        try:
+            if int(length) > maximum:
+                return b""
+        except ValueError:
+            pass
+    return await read_bounded_stream(response, maximum)
 
 
 class TelegramError(Exception):
@@ -81,6 +128,8 @@ async def _request(
             headers={"content-type": "application/json"},
             body=json.dumps(parameters, separators=(",", ":")),
         )
+        if method == "getFile":
+            return response.status, await read_bounded_response(response, MAX_TELEGRAM_RESPONSE_BYTES)
         return response.status, await response.bytes()
 
     try:
@@ -122,6 +171,44 @@ async def call_method(fetcher: Fetch, token: str, method: str, parameters: dict[
         code=code if type(code) is int else None,
         description=description if isinstance(description, str) else "",
     )
+
+
+async def download_file(
+    fetcher: Fetch,
+    token: str,
+    file_id: str,
+    maximum: int,
+    *,
+    deadline: float,
+) -> bytes | None:
+    """Fetch at most one bot file before a deadline, without exposing its credential-bearing URL."""
+    remaining = min(TELEGRAM_TIMEOUT_SECONDS, deadline - time.time())
+    if remaining <= 0:
+        return None
+
+    async def fetch() -> bytes:
+        metadata = await call_method(fetcher, token, "getFile", {"file_id": file_id})
+        if not isinstance(metadata, dict):
+            return b""
+        path = metadata.get("file_path")
+        if not isinstance(path, str) or not all(PATH_SEGMENT.fullmatch(part) for part in path.split("/")):
+            return b""
+        size = metadata.get("file_size")
+        if type(size) is int and size > maximum:
+            return b""
+        response = await fetcher(
+            f"https://api.telegram.org/file/bot{token}/{path}",
+            method=HTTPMethod.GET,
+            headers={},
+            redirect="manual",
+        )
+        return await read_bounded_response(response, maximum)
+
+    try:
+        data = await asyncio.wait_for(fetch(), timeout=remaining)
+    except Exception:  # noqa: BLE001 - Workers transport can raise arbitrary JavaScript errors.
+        return None
+    return data if 0 < len(data) <= maximum else None
 
 
 async def delete_message(fetcher: Fetch, token: str, chat_id: int, message_id: int) -> DeleteOutcome:

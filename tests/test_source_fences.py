@@ -92,7 +92,10 @@ class Telegram:
         self.messages = {80, 81}
         self.status = "member"
 
-    async def __call__(self, url: str, *, method: str, headers: dict[str, str], body: str) -> Response:
+    async def __call__(
+        self, url: str, *, method: str, headers: dict[str, str], body: str | None = None, **_: object
+    ) -> Response:
+        assert body is not None
         assert method == "POST"
         assert headers["content-type"] == "application/json"
         name = url.rsplit("/", 1)[1]

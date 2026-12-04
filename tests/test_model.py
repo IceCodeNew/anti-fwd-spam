@@ -155,7 +155,8 @@ class ModelDeadlineTests(unittest.TestCase):
                 cancelled.set()
             return b""
 
-        async def fetcher(url, *, method, headers, body) -> StreamingResponse:
+        async def fetcher(url, *, method, headers, body: str | None = None, **_: object) -> StreamingResponse:
+            assert body is not None
             profile = url.endswith("/getChat")
 
             async def read_body() -> bytes:
@@ -217,8 +218,15 @@ class NativeDecisionTests(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(provider=key, joining=joining):
 
                     async def fetcher(
-                        url, *, method, headers, body, expected=(endpoint, expected_model, joining)
+                        url,
+                        *,
+                        method,
+                        headers,
+                        body: str | None = None,
+                        expected=(endpoint, expected_model, joining),
+                        **_: object,
                     ) -> StreamingResponse:
+                        assert body is not None
                         endpoint, expected_model, joining = expected
                         self.assertEqual(url, endpoint)
                         self.assertEqual(method, "POST")
@@ -253,7 +261,8 @@ class NativeDecisionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((url, model), ("https://openrouter.ai/api/alpha/decisions", "openai/gpt-6-luna-decisions"))
         state = {**model_input({"from": {"first_name": "Member"}, "text": "普通讨论"}), "bio": None}
 
-        async def fetcher(url, *, method, headers, body) -> StreamingResponse:
+        async def fetcher(url, *, method, headers, body: str | None = None, **_: object) -> StreamingResponse:
+            assert body is not None
             self.assertEqual(
                 json.loads(body),
                 {
@@ -291,7 +300,11 @@ class NativeDecisionTests(unittest.IsolatedAsyncioTestCase):
         for envelope in envelopes:
             with self.subTest(envelope=envelope):
 
-                async def fetcher(url, *, method, headers, body, envelope=envelope) -> StreamingResponse:
+                async def fetcher(
+                    url, *, method, headers, body: str | None = None, envelope=envelope, **_: object
+                ) -> StreamingResponse:
+                    assert body is not None
+
                     async def read_body() -> bytes:
                         return json.dumps(envelope).encode()
 
@@ -306,7 +319,8 @@ class ModelStreamTests(unittest.IsolatedAsyncioTestCase):
         cancelled = asyncio.Event()
         requests = []
 
-        async def fetcher(url, *, method, headers, body) -> StreamingResponse:
+        async def fetcher(url, *, method, headers, body: str | None = None, **_: object) -> StreamingResponse:
+            assert body is not None
             requests.append(json.loads(body))
 
             async def read_body() -> bytes:
@@ -330,7 +344,8 @@ class ModelStreamTests(unittest.IsolatedAsyncioTestCase):
         """Given joining and ordinary inputs, bind only joining tasks to the standalone profile prompt."""
         requests = []
 
-        async def fetcher(url, *, method, headers, body) -> StreamingResponse:
+        async def fetcher(url, *, method, headers, body: str | None = None, **_: object) -> StreamingResponse:
+            assert body is not None
             requests.append(json.loads(body))
 
             async def read_body() -> bytes:
@@ -366,7 +381,9 @@ class ModelStreamTests(unittest.IsolatedAsyncioTestCase):
         """user: Given rejected credentials and a stalled body, When headers arrive, Then the stream closes."""
         cancelled = asyncio.Event()
 
-        async def fetcher(url, *, method, headers, body) -> StreamingResponse:
+        async def fetcher(url, *, method, headers, body: str | None = None, **_: object) -> StreamingResponse:
+            assert body is not None
+
             async def read_body() -> bytes:
                 await asyncio.Future()
                 return b""

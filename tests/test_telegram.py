@@ -46,7 +46,7 @@ class DeadlineTests(unittest.TestCase):
             async def bytes(self) -> builtins.bytes:
                 return await stall()
 
-        async def fetcher(url, *, method, headers, body) -> Response:
+        async def fetcher(url, *, method, headers, body: str | None = None, **_: object) -> Response:
             if not stall_body:
                 await stall()
             return Response()

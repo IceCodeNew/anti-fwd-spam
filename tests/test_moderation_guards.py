@@ -31,7 +31,10 @@ class StatusTelegram(Telegram):
         self.statuses: dict[int, str] = {}
         self.accounts: dict[str, int] = {}
 
-    async def __call__(self, url: str, *, method: str, headers: dict[str, str], body: str) -> Response:
+    async def __call__(
+        self, url: str, *, method: str, headers: dict[str, str], body: str | None = None, **_: object
+    ) -> Response:
+        assert body is not None
         name = url.rsplit("/", 1)[1]
         parameters = json.loads(body)
         if name == "getChatMember":

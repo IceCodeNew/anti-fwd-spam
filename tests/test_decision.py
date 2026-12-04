@@ -46,7 +46,11 @@ class LiveDecisionCase(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(probability >= SPAM_THRESHOLD, case["spam"], f"Model score: {probability}")
 
     @staticmethod
-    async def fetcher(url: str, *, method: str, headers: dict[str, str], body: str) -> TelegramResponse:
+    async def fetcher(
+        url: str, *, method: str, headers: dict[str, str], body: str | None = None, **_: object
+    ) -> TelegramResponse:
+        assert body is not None
+
         def send() -> tuple[int, bytes]:
             endpoint = urlsplit(url)
             assert endpoint.scheme == "https"

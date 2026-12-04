@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     import builtins
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable
 
 TELEGRAM_TIMEOUT_SECONDS = 8
 MAX_TELEGRAM_RESPONSE_BYTES = 65_536
@@ -54,7 +54,8 @@ class Fetch(Protocol):
         *,
         method: HTTPMethod,
         headers: dict[str, str],
-        body: str,
+        body: str | None = None,
+        redirect: str | None = None,
     ) -> Awaitable[TelegramResponse]:
         """Issue one asynchronous HTTP request."""
         ...
@@ -173,7 +174,7 @@ async def call_method(fetcher: Fetch, token: str, method: str, parameters: dict[
 
 
 async def download_file(
-    fetcher: Callable[..., Awaitable[TelegramResponse]],
+    fetcher: Fetch,
     token: str,
     file_id: str,
     maximum: int,

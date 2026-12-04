@@ -53,7 +53,7 @@
 
 ## 可选的模型分类
 
-配置受支持的服务商密钥后，GPT-6 Luna Decisions 会判断符合处理条件的真人和 bot 消息。bot 消息未命中本地规则时继续进入模型分类，编辑消息也适用。配置、隐私和费用边界见[模型服务配置](docs/setup.md#optional-model-provider)；升级 Jev 部署前请阅读[兼容性与迁移说明](docs/setup.md#compatibility-and-migration)。bot 只发送受限的文本上下文和选定的个人资料，不下载或识别图片、视频、音频。
+配置受支持的服务商密钥后，GPT-6 Luna Decisions 会判断符合处理条件的真人和 bot 消息。bot 消息未命中本地规则时继续进入模型分类，编辑消息也适用。配置、隐私和费用边界见[模型服务配置](docs/setup.md#optional-model-provider)；升级 Jev 部署前请阅读[兼容性与迁移说明](docs/setup.md#compatibility-and-migration)。bot 发送受限的文本上下文和选定的个人资料，贴纸进入模型审核时还会读取当前贴纸的图像。
 
 模型判断当前发送者是否在推销或招募，也会结合图片说明、名片和按钮中的文案。警告、举报、分析和普通讨论本身不属于推广。判为垃圾消息时，管理 bot 删除当前消息，并可禁言真人发送者。实际发送者为 bot 时，只删除当前消息；自动内容命中不会写入全局黑名单或影响其他群。管理 bot 不处罚被引用作者或 guest caller。本地过滤会按[成员成熟度策略](docs/behavior.md#member-maturity)先于模型处理消息。
 

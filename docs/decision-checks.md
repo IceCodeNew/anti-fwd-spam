@@ -22,7 +22,14 @@ With an approved Luna provider credential configured, opt into the live test:
 DECISION_LIVE_TEST=1 PYTHONPATH=src uv run python -m unittest tests.test_decision -v
 ```
 
-The provider credential must be available in the local test process environment; deployed Worker secrets are not automatically available locally. Do not put the credential in a repository file or command argument. The test can incur provider charges and sends fixture text to the provider; run it only with an approved credential and data set. Experiential's free allowance is finite, not a guarantee that a run is free.
+To check sticker recognition, select the sticker case by its full name. It sends the same sender and 🎯 emoji twice. The images in `tests/sticker-images.json` also feed the Worker sticker tests. The “BUY NOW” WebP should score at or above `SPAM_THRESHOLD` and the “HELLO” WebP below it.
+
+```bash
+STICKER_DECISION_LIVE_TEST=1 PYTHONPATH=src uv run python -m unittest -v \
+  tests.test_decision.StickerDecisionAcceptanceTests.test_user_separates_offer_from_greeting
+```
+
+The provider credential must be available in the local test process environment; deployed Worker secrets are not automatically available locally. Do not put the credential in a repository file or command argument. Both checks send fixture data to the provider and can incur charges; run them only with an approved credential and data set. Experiential's free allowance is finite, not a guarantee that a run is free.
 
 ## Interpreting results
 
@@ -32,5 +39,5 @@ The provider credential must be available in the local test process environment;
 - Report the fixture revision, selected provider/model, active/skipped case counts derived from the fixture, score range, and false-positive/false-negative cases.
 - Verify native Decisions predicate and OpenRouter Noul parsing with deterministic tests; malformed, refused, mismatched, extra native, or non-finite answers must never produce punishment or score-shopping. Worker fakes cannot prove a public gateway accepts the wire format.
 - For changes to the shared prompts, compare baseline and candidate prompts against the same active fixtures and provider/model. Repeat boundary cases when scores are near the threshold; do not declare a prompt safe from one run.
-- Record text and image transport evidence separately. Successful Experiential text responses do not verify the other Luna platforms or image inputs; the bot does not submit actual media.
+- Record text and image results separately per provider. Successful Experiential text responses do not verify the other Luna platforms or image inputs; the Worker sticker tests verify transport with fixtures, and the opt-in sticker check measures provider recognition.
 - Keep historical score matrices and investigation-specific rationale in the pull request or an external experiment record, not in this durable runbook.

@@ -115,7 +115,9 @@ curl --silent --show-error --fail-with-body \
 
 ## Privacy and retention
 
-The bot sends bounded text context and selected profile data to a configured decision-model provider only when classification is enabled. It does not download or inspect images, video, or audio. Provider image support does not change this boundary. Review provider terms before enabling classification.
+When classification is enabled, the configured provider receives bounded text context and selected profile data. A message containing a sticker can also send the static sticker image or the thumbnail of an animated or video sticker. The Worker retrieves the file from Telegram and sends image bytes to the provider. Review the provider’s terms for image processing and retention before enabling classification.
+
+A pending classification task keeps the selected Telegram file ID so it can retrieve the sticker again on retry. Image bytes stay in memory.
 
 D1 keeps reports, temporary processing records, and moderation progress for a limited retention period. The recent-message index stores identifiers and timestamps rather than message text; pending model tasks may temporarily retain submitted content until classification finishes, and pending review entries retain a reported message's bounded content until the review resolves or expires. Source, account, and sticker blacklists remain until removed. Member-activity counters persist after their observations expire, capped at the maturity threshold; changing the message index window changes how quickly that threshold can be earned. Exact retention constants are maintained in `src/anti_fwd_spam/evidence.py` and cleanup is performed by the scheduled Worker trigger.
 

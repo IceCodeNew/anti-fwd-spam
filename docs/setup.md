@@ -99,7 +99,7 @@ Additional configured providers are connection/HTTP error fallbacks, not extra v
 
 The first route uses Experiential's `gpt-6-luna-decisions:free` model ID. This route stops with HTTP 429 when its free allowance is exhausted; it does not continue on Experiential credits. The existing retry policy can then select another configured provider, which can charge for the request. The full provider chain is not a cost cap. Omit paid provider credentials when paid failover is not intended. See [Experiential's free-route policy](https://platform.experientiallabs.ai/llms.txt). Keep secret values out of files, logs, and command arguments.
 
-The bot submits text only; provider image capability does not enable media ingestion.
+When a sticker reaches classification, the bot also submits the current sticker image or its Telegram thumbnail for animated and video stickers. Consider image processing when reviewing provider pricing and privacy terms.
 
 ## Deploy and register the webhook
 

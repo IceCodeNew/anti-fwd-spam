@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from .actions import ADMIN_STATUSES, Actions, AppResponse, BanTarget, user_id
 from .constants import MAX_TELEGRAM_ID, MODEL_CONTENT_FIELDS
 from .evidence import MESSAGE_WINDOW_SECONDS, EvidenceError, PendingReview, ReportStore
-from .model import join_model_input, model_input, profile_ids
+from .model import join_model_input, model_input, profile_ids, sticker_file_id
 from .policy import (
     matches_spam_pattern,
     only_mentions_bot,
@@ -762,6 +762,8 @@ class Moderator:
             "profile_ids": profile_ids(message),
             "update_id": update.update_id,
         }
+        if file_id := sticker_file_id(message):
+            payload["sticker_file_id"] = file_id
         tasks = ModelTasks(self.store, self.actions.bot_id)
         if update.edited:
             queued = await tasks.enqueue_edit(

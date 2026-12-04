@@ -31,6 +31,7 @@ export class Telegram {
   defaultPermissions = new Map();
   faults = new Map();
   accounts = new Map();
+  files = new Map();
   getChatCalls = [];
   replies = [];
   violations = [];
@@ -44,6 +45,7 @@ export class Telegram {
     this.defaultPermissions.clear();
     this.faults.clear();
     this.accounts.clear();
+    this.files.clear();
     this.getChatCalls = [];
     this.replies = [];
     this.violations = [];
@@ -68,12 +70,26 @@ export class Telegram {
     try {
       const url = new URL(request.url);
       assert.equal(url.origin, 'https://api.telegram.org');
+      const filePrefix = `/file/bot${token}/`;
+      if (url.pathname.startsWith(filePrefix)) {
+        assert.equal(request.method, 'GET');
+        const path = url.pathname.slice(filePrefix.length);
+        const file = [...this.files.values()].find(file => file.path === path);
+        return file?.response.clone() ?? new Response(null, { status: 404 });
+      }
       assert.equal(request.method, 'POST');
       assert.equal(request.headers.get('content-type'), 'application/json');
       assert.ok(url.pathname.startsWith(`/bot${token}/`));
       const method = url.pathname.slice(`/bot${token}/`.length);
-      assert.ok(['deleteMessage', 'deleteMessages', 'getChatMember', 'restrictChatMember', 'banChatMember', 'unbanChatMember', 'getChat', 'sendMessage'].includes(method));
+      assert.ok(['deleteMessage', 'deleteMessages', 'getChatMember', 'restrictChatMember', 'banChatMember', 'unbanChatMember', 'getChat', 'getFile', 'sendMessage'].includes(method));
       const params = await request.json();
+      if (method === 'getFile') {
+        assert.equal(typeof params.file_id, 'string');
+        const file = this.files.get(params.file_id);
+        return file ? Response.json({ ok: true, result: { file_id: params.file_id,
+          file_unique_id: `unique-${params.file_id}`, file_path: file.path, file_size: file.size } })
+          : Response.json({ ok: false, error_code: 400 }, { status: 400 });
+      }
       if (method === 'getChat') {
         assert.match(params.chat_id, /^@[A-Za-z0-9_]{1,32}$/);
         this.getChatCalls.push(params.chat_id);

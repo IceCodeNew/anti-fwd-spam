@@ -19,8 +19,8 @@ if TYPE_CHECKING:
     from anti_fwd_spam.telegram import TelegramResponse
 
 
-class DecisionAcceptanceTests(unittest.IsolatedAsyncioTestCase):
-    async def check_case(self, case: dict[str, object]) -> None:
+class LiveDecisionCase(unittest.IsolatedAsyncioTestCase):
+    async def check_case(self, case: dict[str, object], *, image: str | None = None) -> None:
         provider = next((key for key in MODEL_PROVIDERS if os.environ.get(key)), None)
         self.assertIsNotNone(provider, "A configured Luna provider key is required")
         if provider is None:
@@ -40,10 +40,7 @@ class DecisionAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         state["bio"] = bio if isinstance(bio, str) else None
         if "profile_targets" in case:
             state["profile_targets"] = case["profile_targets"]
-        if joining:
-            probability = await spam_probability(self.fetcher, config, state, joining=True)
-        else:
-            probability = await spam_probability(self.fetcher, config, state)
+        probability = await spam_probability(self.fetcher, config, state, joining=joining, image=image)
         self.assertIsNotNone(probability, "The selected model must return a valid score")
         if probability is not None:
             self.assertEqual(probability >= SPAM_THRESHOLD, case["spam"], f"Model score: {probability}")
@@ -71,6 +68,22 @@ class DecisionAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         response = StreamingResponse(read_body, asyncio.Event())
         response.status = status
         return response
+
+
+class DecisionAcceptanceTests(LiveDecisionCase):
+    """Text and joining-profile cases from decision-cases.json."""
+
+
+@unittest.skipUnless(os.environ.get("STICKER_DECISION_LIVE_TEST") == "1", "Set STICKER_DECISION_LIVE_TEST=1")
+class StickerDecisionAcceptanceTests(LiveDecisionCase):
+    async def test_user_separates_offer_from_greeting(self) -> None:
+        """user: Given the same sticker emoji, When Luna reads the image, Then only the offer is spam."""
+        images = json.loads(Path(__file__).with_name("sticker-images.json").read_text())
+        message = {"from": {"first_name": "Member"}, "sticker": {"emoji": "🎯"}}
+        for name, spam in (("promo", True), ("ordinary", False)):
+            with self.subTest(sticker=name):
+                image = f"data:image/webp;base64,{images[name]}"
+                await self.check_case({"message": message, "spam": spam}, image=image)
 
 
 def acceptance_case(case: dict[str, object]) -> Callable[[DecisionAcceptanceTests], Awaitable[None]]:

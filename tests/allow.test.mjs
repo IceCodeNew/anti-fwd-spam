@@ -117,17 +117,28 @@ test('allow: numeric and username commands remove both lists for this bot and un
   }
 });
 
-test('allow: unlisted owners, bot senders and forged sender-chat compatibility users cannot resolve or mutate accounts', async () => {
+test('allow: an unlisted owner restores access in their supergroup without removing blacklist entries', async () => {
   await seed();
   telegram.members.set(44, { status: 'creator' });
   const before = await blacklists();
+  const update = command('/allow @ordinary', 320);
+  Object.assign(update.message, { from: message(1, 44).from });
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(telegram.canJoin(22), true);
+  assert.deepEqual(await blacklists(), before, 'an owner-issued allow keeps both blacklist entries');
+  assert.deepEqual(telegram.getChatCalls, ['@ordinary']);
+  assert.equal(telegram.replies.length, 1);
+});
+
+test('allow: unlisted bot senders and forged sender-chat compatibility users cannot resolve or mutate accounts', async () => {
+  await seed();
+  const before = await blacklists();
   const cases = [
-    { from: message(1, 44).from },
     { from: { ...message(1, 11).from, is_bot: true } },
     { from: message(1, 11).from, sender_chat: { ...chat, id: -10099 } },
   ];
   for (const [index, sender] of cases.entries()) {
-    const update = command('/allow @ordinary', 320 + index);
+    const update = command('/allow @ordinary', 321 + index);
     Object.assign(update.message, sender);
     assert.equal((await dispatch(update)).status, 200);
     assert.deepEqual(await blacklists(), before);

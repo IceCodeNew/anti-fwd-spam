@@ -248,11 +248,6 @@ async def user_profile(fetcher: Fetch, token: str, user_id: int) -> tuple[str | 
     return nickname, biography if isinstance(biography, str) else None
 
 
-async def sender_bio(fetcher: Fetch, token: str, user_id: int) -> str | None:
-    """Return the sender biography, or None when Telegram cannot supply it."""
-    return (await user_profile(fetcher, token, user_id))[1]
-
-
 def sticker_file_id(message: dict[str, object]) -> str | None:
     """Select the current static sticker or its still thumbnail for private retrieval."""
     sticker = message.get("sticker")

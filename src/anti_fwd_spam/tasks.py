@@ -326,7 +326,7 @@ class ModelTasks:
         snapshot = payload.get("target")
         target = snapshot if isinstance(snapshot, dict) else None
         joining = payload.get("joining") is True
-        # Tasks saved by the previous release have no mute flag and keep the mute.
+        # A task without a mute flag keeps the mute.
         mute = payload.get("mute") is not False
         action: dict[str, object] = {"target": target, "update_id": payload.get("update_id")}
         if joining:

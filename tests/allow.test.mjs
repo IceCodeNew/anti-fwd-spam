@@ -482,6 +482,8 @@ test('allow: retry rechecks reporter authorization and remains pinned when the u
   telegram.faults.clear();
   telegram.accounts.set('@ordinary', { id: 33, type: 'private', username: 'ordinary' });
   await setBindings({ REPORTER_IDS: '' });
+  // Reporter 11 is an administrator in the fake; demote it so only the revoked reporter identity is tested.
+  telegram.members.set(11, { status: 'member' });
   assert.equal((await dispatch(update)).status, 200);
   assert.deepEqual(await evidence(update), saved, 'revocation must not advance command progress');
   assert.deepEqual(await blacklists(), before);

@@ -7,7 +7,7 @@ import { message, report } from './telegram-fake.mjs';
 model.enabled = true;
 
 // Screenshot excerpts with synthetic identities; the original update was not retained in D1.
-const botResourceLure = '点下方链接 限时免费看禁忌资源\n点我搜索 酒店偷拍\n看情侣实时直播\n点上方链接 限时免费看禁忌资源';
+const botResourceLure = '每天动动手指日入过万，零门槛包教会，在家就能做，私聊我报名';
 
 for (const detection of ['local', 'model']) {
   for (const provenance of ['direct', 'inline', 'forward']) {

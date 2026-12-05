@@ -170,7 +170,7 @@ test('user: Given a sticker task saved before image support, When its retry runs
   model.response = new Response(null, { status: 503 });
   await deliver(sticker(81, 22));
   const pending = await task();
-  // The previous release saved message state and the moderation target without a file ID.
+  // A stored task may omit the sticker file ID; the model still receives the descriptor.
   await database.prepare("UPDATE model_tasks SET input_json = json_remove(input_json, '$.sticker_file_id') WHERE message_id = 81").run();
   model.response = null;
   model.state = null;

@@ -116,7 +116,7 @@ A match permanently bans only that joined account, prevents rejoining, and recor
 
 ## Member maturity
 
-Established membership means this bot has observed ten qualifying messages in this group that reached natural expiry in its history index. The persistent counter is scoped by bot, group and account, and it saturates at ten. It is not Telegram's complete lifetime history or a guarantee of benign intent. Missing counters start below the threshold. Pre-migration rows are not credited because their eligibility is unknown.
+Established membership means this bot has observed ten qualifying messages in this group that reached natural expiry in its history index. The persistent counter is scoped by bot, group and account, and it saturates at ten. It is not Telegram's complete lifetime history or a guarantee of benign intent. Missing counters start below the threshold, and observations stored without activity eligibility never earn credit.
 
 New human-authored content can qualify. Bots, chat identities, commands, reply reports, service events, and edit-only observations do not earn credit. Duplicate delivery and edits do not refresh a message's age or upgrade its eligibility. Automatic moderation disqualifies the triggering observation before deletion, while retaining its deduplication key. Confirmed history cleanup retains ineligible removal tombstones until natural expiry, excludes them from later cleanup queries, and prevents replay from reintroducing credit. Only natural expiry earns credit, never receipt or moderation deletion.
 

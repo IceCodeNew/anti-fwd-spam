@@ -221,3 +221,6 @@ __marimo__/
 .amp/
 .wrangler/
 python_modules/
+
+# Node dependency tree
+node_modules/

@@ -22,8 +22,7 @@ before(async () => {
   const paths = (await readdir(root, { recursive: true })).filter(path => path.endsWith('.py') && path !== 'entry.py');
   const { workerOptions } = unstable_getMiniflareWorkerOptions('wrangler.jsonc');
   // Local secrets must not enable providers outside a scenario's fake configuration.
-  for (const key of ['MODEL_BACKEND', 'TYPESAFE_AI_API_KEY', 'EXPERIENTIAL_API_KEY', 'OPENCODE_API_KEY',
-    'CMD_API_KEY', 'AI_GATEWAY_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY']) {
+  for (const key of ['EXPERIENTIAL_API_KEY', 'AI_GATEWAY_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY']) {
     delete workerOptions.bindings[key];
   }
   runtimeOptions = {

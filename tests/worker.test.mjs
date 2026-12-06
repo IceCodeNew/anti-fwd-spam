@@ -645,7 +645,7 @@ test('user chooses the reported bot: Given username entities and UTF-16 offsets,
   }
 });
 
-test('user filters provenance: Given bot IDs and lookalike usernames, When messages arrive, Then blacklisted bot senders and inline or forwarded origins are deleted', async () => {
+test('user filters provenance: Given bot IDs and lookalike usernames, When messages arrive, Then listed sources and bot-only mentions are deleted without muting', async () => {
   const cases = [
     [{ via_bot: { id: 7788, is_bot: true, username: 'renamed_bot' } }, true],
     [{ via_bot: { id: 7789, is_bot: true, username: 'SyntheticSourceBot' } }, false],
@@ -653,7 +653,7 @@ test('user filters provenance: Given bot IDs and lookalike usernames, When messa
     [{ forward_origin: { type: 'user', sender_user: { id: 7788, is_bot: false } } }, false],
     [{ forward_origin: { type: 'hidden_user', sender_user_name: 'SyntheticSourceBot' } }, false],
     [{ forward_origin: { type: 'channel', chat: { id: -7788, type: 'channel' } } }, false],
-    [{ text: '@synthetic_source_bot', reply_to_message: { via_bot: { id: 7788, is_bot: true } } }, false],
+    [{ text: '@synthetic_source_bot', reply_to_message: { via_bot: { id: 7788, is_bot: true } } }, true],
     [{ from: { id: 7788, is_bot: true } }, true],
     [{ from: { id: 7788, is_bot: false } }, false],
     [{ from: { id: 7788, is_bot: true }, sender_chat: chat }, false],

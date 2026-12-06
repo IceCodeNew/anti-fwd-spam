@@ -36,7 +36,7 @@ mise exec -- uv run pywrangler d1 migrations apply anti-fwd-spam-reports --remot
 
 ## Worker secrets
 
-Keep the bot token in the current shell only until webhook registration is complete. The reporting allowlist accepts user IDs and sender-chat IDs separated by commas. An empty allowlist disables direct report moderation and source registration; `/allow` recovery then remains available to the affected supergroup's administrators.
+Keep the bot token in the current shell only until webhook registration is complete. The reporting allowlist accepts user IDs and sender-chat IDs separated by commas. An empty allowlist disables direct report moderation and source registration; `/allow` recovery then remains available to the affected supergroup's owners and administrators.
 
 First obtain trusted user IDs by privately messaging the new bot, then query updates:
 
@@ -87,11 +87,7 @@ mise exec -- uv run pywrangler secret put EXPERIENTIAL_API_KEY
 
 Add only the other provider secrets you intend for failover. `OPENAI_API_KEY` is required only for the official OpenAI route; the gateway routes use their own credentials. Experiential, official OpenAI, and Vercel use native Decisions requests. OpenRouter uses its System One-style Noul interface. One static message prompt and one static joining-profile prompt apply across providers, without conditional hints.
 
-### Compatibility and migration
-
-**Breaking change:** Jev is retired. Existing deployments that hold `EXPERIENTIAL_API_KEY` or `AI_GATEWAY_API_KEY` now use Luna, with its different endpoint and request format. Review provider access, terms, and billing before you deploy.
-
-`TYPESAFE_AI_API_KEY`, `OPENCODE_API_KEY`, and `CMD_API_KEY` are ignored. A deployment with only those keys has no model classification. Configure at least one supported key from the table above. Local rules, reports, and blacklists still work without a model.
+Only the keys in the table enable classification. Other provider keys are ignored. A deployment without a supported key has no model classification, while local rules, reports, and blacklists still work.
 
 ### Failover and costs
 

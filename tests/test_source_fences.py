@@ -258,7 +258,7 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("getChatMember", [name for name, _ in self.telegram.calls[calls:]])
 
     async def deletion_task(self) -> Task:
-        payload = {"target": message(), "update_id": 10, "mute": True}
+        payload: dict[str, object] = {"target": message(), "update_id": 10, "mute": True}
         await self.tasks.enqueue(-100, 81, NOW, payload, NOW)
         task = await self.tasks.claim(NOW)
         assert task is not None
@@ -334,7 +334,11 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         """user: Given another group's newer recovery, When old recovery runs, Then it is not a bs fence."""
         newer = allow()
         newer["update_id"] = 11
-        newer["message"]["chat"]["id"] = -200
+        newer_message = newer["message"]
+        assert isinstance(newer_message, dict)
+        newer_chat = newer_message["chat"]
+        assert isinstance(newer_chat, dict)
+        newer_chat["id"] = -200
         self.assertEqual((await self.dispatch(newer)).status, 200)
         response = await self.dispatch(allow())
         self.assertFalse(response.needs_confirmation)

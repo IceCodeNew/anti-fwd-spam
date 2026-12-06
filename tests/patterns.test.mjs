@@ -13,7 +13,7 @@ for (const [text, reference, edited] of [
   [`🍿 前排留个位置，一起看热闹。\n${invite}`, 'same_chat', false],
   [`🍉 来看看，有没有你漏掉的细节。\n${invite}`, 'external', true],
 ]) {
-  test(`user: Given an authored invite with ${reference} context, When ${edited ? 'edited' : 'delivered'}, Then Jev receives it and its decision controls only the current sender`, async () => {
+  test(`user: Given an authored invite with ${reference} context, When ${edited ? 'edited' : 'delivered'}, Then Luna receives it and its decision controls only the current sender`, async () => {
     const earlier = message(80, 11);
     telegram.send(earlier);
     const current = { ...message(), text };
@@ -26,7 +26,7 @@ for (const [text, reference, edited] of [
     telegram.send(current);
     const field = edited ? 'edited_message' : 'message';
     assert.equal((await dispatch({ update_id: 1, [field]: current })).status, 200);
-    assert.notEqual(model.state, null, 'the current invite must reach Jev rather than a local phrase rule');
+    assert.notEqual(model.state, null, 'the current invite must reach Luna rather than a local phrase rule');
     assert.equal(model.state.message.text, text);
     assert.equal(telegram.has(81), true);
     assert.equal(telegram.canSend(22), true);
@@ -83,7 +83,7 @@ for (const text of [campaign, flood, '@example_bot campaign_2', '💰'.repeat(4)
   '@example_bot campaign_1a', '极品新人小萝莉 <contact>', '萝莉资源私聊',
   '示例昵称🌼（约课上门）看头像q <contact>', '看头像扣扣 12345', '看头像加q 123', '看头像q', '小雅 包夜上门']) {
   for (const field of ['text', 'caption', 'nickname', 'biography']) {
-    test(`user: Given ${field} containing ${text === flood ? 'the screenshot flood' : JSON.stringify(text)}, When Jev would accept it, Then only that message is deleted and its sender muted`, async () => {
+    test(`user: Given ${field} containing ${text === flood ? 'the screenshot flood' : JSON.stringify(text)}, When Luna would accept it, Then only that message is deleted and its sender muted`, async () => {
       const previous = message(80);
       telegram.send(previous);
       await dispatch({ update_id: 1, message: previous });
@@ -114,7 +114,7 @@ for (const [name, contact] of [
   ['the screenshot contact card', { first_name: '有收款码一天赚一万', phone_number: '<phone>', user_id: 55 }],
   ['a contact name split across first and last name', { first_name: '有收款码', last_name: '日入3000+', phone_number: '<phone>' }],
 ]) {
-  test(`user: Given ${name}, When Jev classifies its income offer, Then only its spam decision deletes and mutes`, async () => {
+  test(`user: Given ${name}, When Luna classifies its income offer, Then only its spam decision deletes and mutes`, async () => {
     const target = message();
     delete target.text;
     target.contact = contact;
@@ -136,7 +136,7 @@ for (const [name, contact] of [
   });
 }
 
-test('user: Given a spam phrase split across first and last name, When Jev would accept it, Then only that message is deleted and its sender muted', async () => {
+test('user: Given a spam phrase split across first and last name, When Luna would accept it, Then only that message is deleted and its sender muted', async () => {
   const target = message();
   target.from = { ...target.from, first_name: '看头像q', last_name: '<contact>' };
   telegram.send(target);
@@ -154,7 +154,7 @@ test('user: Given a spam biography and no model key, When its owner sends ordina
   assert.equal(telegram.canSend(22), false);
 });
 
-test('user: Given a contact whose account biography matches a rule, When the card name is ordinary and Jev is unavailable, Then deferred regex mutes the sender', async () => {
+test('user: Given a contact whose account biography matches a rule, When the card name is ordinary and Luna is unavailable, Then deferred regex mutes the sender', async () => {
   await setBindings({ EXPERIENTIAL_API_KEY: undefined });
   const target = { ...message(), contact: { first_name: '王小明', user_id: 55, phone_number: '8613800000000' } };
   delete target.text;
@@ -165,7 +165,7 @@ test('user: Given a contact whose account biography matches a rule, When the car
   assert.equal(telegram.canSend(22), false);
 });
 
-test('user: Given an established member with an external quote whose own text matches a rule, When Jev finds no promotion, Then regex does not decide punishment', async () => {
+test('user: Given an established member with an external quote whose own text matches a rule, When Luna finds no promotion, Then regex does not decide punishment', async () => {
   await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,10)').run();
   const target = { ...message(), text: '看头像q <contact> 这是广告，别点',
     external_reply: { origin: { type: 'hidden_user', sender_user_name: '未知' } },
@@ -216,7 +216,7 @@ test('user: Given a spam biography, When its owner edits a message, Then the edi
   assert.equal(telegram.canSend(22), true);
 });
 
-test('user: Given ordinary nicknames and biographies, When Jev accepts their messages, Then they stay visible and Jev receives the same profile', async () => {
+test('user: Given ordinary nicknames and biographies, When Luna accepts their messages, Then they stay visible and Luna receives the same profile', async () => {
   const profiles = [
     ['明天约课', null], ['约课上门辅导 李老师', null], ['张师傅 上门服务', null], ['看头像', null],
     ['看头像Queen', null], ['萝莉塔裙子爱好者', null], ['User 22', '热爱萝莉塔和摄影'],
@@ -235,7 +235,7 @@ test('user: Given ordinary nicknames and biographies, When Jev accepts their mes
   }
 });
 
-test('user: Given an ordinary contact card, When Jev accepts it, Then it stays visible and Jev receives the name without the phone number', async () => {
+test('user: Given an ordinary contact card, When Luna accepts it, Then it stays visible and Luna receives the name without the phone number', async () => {
   const target = message();
   delete target.text;
   target.contact = { first_name: '王小明', phone_number: '8613800000000' };
@@ -351,7 +351,7 @@ test('user: Given an anonymous group administrator, When a local pattern matches
   assert.equal(telegram.canSend(22), true);
 });
 
-test('user: Given ordinary discussion and short emoji runs, When Jev accepts them, Then local filtering leaves them visible', async () => {
+test('user: Given ordinary discussion and short emoji runs, When Luna accepts them, Then local filtering leaves them visible', async () => {
   const examples = [
     '讨论公司福利', '讨论强奸案件', '请举报偷拍和禁忌资源', '网黄是什么？',
     `示例：${'💰'.repeat(3)}`, '@example_bot campaign_update',
@@ -392,7 +392,7 @@ test('user: Given an unreferenced disabled-group replacement notice from an admi
   assert.equal(telegram.members.get(22).status, 'administrator');
 });
 
-test('user: Given an established member with a referenced disabled-group notice, When received, Then Jev decides the maintenance-pattern match', async () => {
+test('user: Given an established member with a referenced disabled-group notice, When received, Then Luna decides the maintenance-pattern match', async () => {
   await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,10)').run();
   model.probability = 0;
   const target = { ...message(), text: '本群已停用，请加入新群继续讨论：https://example.invalid/new-group',
@@ -405,7 +405,7 @@ test('user: Given an established member with a referenced disabled-group notice,
   assert.equal(model.state.context.reply.text, target.reply_to_message.text);
 });
 
-test('user: Given spam outside local patterns, When Jev flags it, Then model moderation still deletes and mutes', async () => {
+test('user: Given spam outside local patterns, When Luna flags it, Then model moderation still deletes and mutes', async () => {
   model.probability = 1;
   const target = { ...message(), text: '福利推广，联系我购买' };
   telegram.send(target);

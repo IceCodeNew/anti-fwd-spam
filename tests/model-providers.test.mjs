@@ -86,9 +86,8 @@ for (const [key, url] of [providers[0], providers[2]]) {
   });
 }
 
-test('user: Given only retired Jev credentials, When a message arrives, Then no external model is contacted and no moderation occurs', async () => {
-  await setBindings({ TYPESAFE_AI_API_KEY: 'test-typesafe-key', OPENCODE_API_KEY: 'test-opencode-key',
-    CMD_API_KEY: 'test-commandcode-key' });
+test('user: Given only unsupported provider credentials, When a message arrives, Then no external model is contacted and no moderation occurs', async () => {
+  await setBindings({ UNSUPPORTED_API_KEY: 'test-unsupported-key' });
   telegram.send(message());
   assert.equal((await dispatch({ update_id: 1, message: message() })).status, 200);
   await tick(Math.floor(Date.now() / 1000) + 3600);

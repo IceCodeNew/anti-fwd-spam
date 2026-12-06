@@ -1,4 +1,4 @@
-"""Preserve report JSON, moderation progress and message identifiers in D1."""
+"""Persist report evidence, moderation progress, review entries, and blacklists in D1."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
 
 RETENTION_SECONDS = 3 * 24 * 60 * 60
@@ -31,7 +31,7 @@ class EvidenceError(Exception):
 
 
 @contextmanager
-def storage_errors() -> Iterator[None]:
+def storage_errors() -> Generator[None]:
     """Raise EvidenceError for all D1 failures. This also applies to JavaScript exceptions."""
     try:
         yield

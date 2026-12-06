@@ -28,11 +28,13 @@ The live model suite is intentionally separate because it sends fixture data to 
 - `src/anti_fwd_spam/constants.py` owns static model, input-field, provider, profile-limit, and threshold values, including the ordered Luna `MODEL_PROVIDERS` mapping.
 - `src/anti_fwd_spam/rules.py` owns static regexes, the shared `INSTRUCTIONS` message prompt, and the `JOIN_PROFILE_INSTRUCTIONS` joining-profile prompt. All providers use these prompts without conditional hints.
 - `src/anti_fwd_spam/policy.py` owns Telegram update validation, provenance, configuration parsing, and the local matcher functions used by routing and deferred profile checks.
-- `src/anti_fwd_spam/model.py` owns the three-field `ModelConfig` (`url`, `model`, `key`), native Decisions and OpenRouter Noul requests and response parsing, model input shaping, profile enrichment, and sticker image preparation.
+- `src/anti_fwd_spam/model.py` owns the three-field `ModelConfig` (`url`, `model`, `api_key`), native Decisions and OpenRouter Noul requests and response parsing, model input shaping, profile lookup, and sticker image preparation.
 - `src/anti_fwd_spam/telegram.py` owns the Bot API transport, including bounded response reads and file downloads.
 - `src/anti_fwd_spam/evidence.py` owns D1 storage: report evidence, moderation progress, model tasks, reviews, and blacklists.
+- `src/anti_fwd_spam/sources.py` owns command argument parsing, sticker-link parsing, and account resolution.
+- `src/anti_fwd_spam/reporting.py` owns reporting authorization and dispatch of command and reply-report handlers.
 - `src/anti_fwd_spam/moderation.py` owns routing and action selection.
-- `src/anti_fwd_spam/tasks.py` owns durable classification and deletion retries.
+- `src/anti_fwd_spam/tasks.py` owns durable classification, profile enrichment, and deletion retries.
 - `src/anti_fwd_spam/actions.py` owns Telegram moderation outcomes.
 - `src/entry.py` owns the Worker HTTP entrypoint, the review endpoints, and the scheduled trigger.
 

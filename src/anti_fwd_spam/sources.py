@@ -1,11 +1,12 @@
-"""Resolve authorized source-list commands and acknowledge durable additions."""
+"""Parse source-list commands and resolve their accounts."""
 
 from __future__ import annotations
 
 import re
 from typing import TYPE_CHECKING
 
-from .policy import MAX_TELEGRAM_ID, SUPPORTED_CHAT_TYPES, normalize_sticker_set, reply_target
+from .constants import MAX_TELEGRAM_ID, SUPPORTED_CHAT_TYPES
+from .policy import normalize_sticker_set, reply_target
 from .telegram import TelegramError, call_method
 
 if TYPE_CHECKING:

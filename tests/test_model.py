@@ -13,8 +13,8 @@ from anti_fwd_spam.model import (
     extract_profile_handles,
     join_model_input,
     model_input,
-    sender_bio,
     spam_probability,
+    user_profile,
 )
 from anti_fwd_spam.rules import INSTRUCTIONS, JOIN_PROFILE_INSTRUCTIONS
 from tests.test_telegram import ClockLoop
@@ -176,7 +176,7 @@ class ModelDeadlineTests(unittest.TestCase):
 
         state = {
             **model_input({"from": {"id": 22, "first_name": "Alice"}, "text": "Hello"}),
-            "bio": await sender_bio(fetcher, "123:token", 22),
+            "bio": (await user_profile(fetcher, "123:token", 22))[1],
         }
         if stall_profile:
             self.assertEqual(await spam_probability(fetcher, CONFIG, state), 0.99)

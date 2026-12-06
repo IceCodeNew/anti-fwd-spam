@@ -44,7 +44,7 @@ The copy-pasteable setup is in [Deployment setup](docs/setup.md). Start with a t
 - **Register a source:** send `/bs @source_bot` from a trusted identity. Only authorized `/bs` commands add sources to the global blacklist, which also covers direct and guest bot messages.
 - **Block and report a bot source:** reply with bare `/bs` to a direct bot message. On an inline message, the same command handles both the sender and the source.
 - **Register a sticker set:** send its complete `https://t.me/addstickers/<set_name>` URL with `/bs`.
-- **Undo a ban or mute:** a listed reporter sends `/allow @username` or `/allow <account ID>` in the affected supergroup. This removes the blacklist entries and restores access. An administrator of that supergroup can send the same command to restore access there only, leaving the blacklist entries in place. See [Operations](docs/operations.md) for username lookup limits and other false-positive recovery.
+- **Undo a ban or mute:** a listed reporter sends `/allow @username` or `/allow <account ID>` in the affected supergroup. This removes the blacklist entries and restores access. An owner or administrator of that supergroup can send the same command to restore access there only, leaving the blacklist entries in place. See [Operations](docs/operations.md) for username lookup limits and other false-positive recovery.
 
 Reporting identity, administrator protection, source attribution, sticker handling, and false-positive recovery are defined by [the behavior contract](docs/behavior.md).
 
@@ -52,7 +52,7 @@ Local text and profile regexes act before model classification until a member ha
 
 ## Optional model classification
 
-Configure a supported provider key to enable GPT-6 Luna Decisions for eligible human and bot messages. Unmatched bot messages, including edits, receive model classification after local filtering. See [provider setup](docs/setup.md#optional-model-provider) for configuration, privacy and cost boundaries. Read [compatibility and migration](docs/setup.md#compatibility-and-migration) before you upgrade a Jev deployment. The bot sends bounded text context and selected profile data. When a sticker reaches model classification, it also sends the current sticker image, or the thumbnail of an animated or video sticker.
+Configure a supported provider key to enable GPT-6 Luna Decisions for eligible human and bot messages. Unmatched bot messages, including edits, receive model classification after local filtering. See [provider setup](docs/setup.md#optional-model-provider) for configuration, privacy and cost boundaries. The bot sends bounded text context and selected profile data. When a sticker reaches model classification, it also sends the current sticker image, or the thumbnail of an animated or video sticker.
 
 The model judges whether the current sender is promoting an offer or recruiting participants. It reads captions, contact cards, buttons, and lettering on the current sticker. Warnings, reports, analysis, and ordinary discussion are not themselves promotion. A spam decision removes the current message and can mute a human sender. For an actual bot sender, it only deletes that message; automatic content matches do not add global blacklist entries or affect other groups. It does not punish referenced authors or guest callers. Local filtering can act before the model under the [member-maturity policy](docs/behavior.md#member-maturity).
 

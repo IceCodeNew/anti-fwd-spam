@@ -74,7 +74,7 @@ for (const text of [trigger, resources]) {
   }
 }
 
-test('user: Given ordinary start commands, mentions, sensitive news and normal search discussions, When sent by an unregistered bot, Then nothing is deleted or sent to Luna', async () => {
+test('user: Given ordinary start commands, mentions, sensitive news and normal search discussions, When sent by an unregistered bot, Then local rules keep them for a below-threshold Luna verdict', async () => {
   const samples = ['/start', '/start 501', '/start 501 @alice_bot', '@alice_bot @bobby_bot 看一下',
     '新闻讨论暴力强奸案件', '点我搜索 Python 文档', '正常搜索开源资源', '万能检索如何设计？'];
   for (const [index, text] of samples.entries()) {
@@ -83,9 +83,9 @@ test('user: Given ordinary start commands, mentions, sensitive news and normal s
     telegram.send(target);
     assert.equal((await dispatch({ update_id: index + 1, message: target })).status, 200);
     assert.equal(telegram.has(target.message_id), true);
+    assert.equal(model.state.message.text, text, 'an unmatched bot message reaches Luna');
   }
   assert.equal(telegram.canSend(22), true);
-  assert.equal(model.state, null);
 });
 
 test('user: Given a protected bot administrator sending a matching resource template, When received, Then authority protection still keeps the message', async () => {

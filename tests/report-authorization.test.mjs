@@ -137,7 +137,7 @@ test('user: Given an unlisted member, When their report quotes a campaign marker
   assert.equal((await database.prepare('SELECT COUNT(*) AS count FROM reports').first()).count, 1);
 });
 
-test('user: Given an unlisted member, When Jev would flag their report, Then evidence is saved without a model task', async () => {
+test('user: Given an unlisted member, When Luna would flag their report, Then evidence is saved without a model task', async () => {
   await setBindings({ REPORTER_IDS: '33', EXPERIENTIAL_API_KEY: 'test-model-key' });
   model.probability = 1;
   const update = report({ ...message(80, 11), text: '@synthetic_campaign_bot campaign_001' });

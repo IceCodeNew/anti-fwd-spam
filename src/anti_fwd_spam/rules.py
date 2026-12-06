@@ -1,4 +1,4 @@
-"""Static data shared by moderation and model classification.
+"""Static data shared by policy, moderation, and model classification.
 
 This module has no application imports; changing a value here must not create
 an import cycle between policy parsing and model classification.

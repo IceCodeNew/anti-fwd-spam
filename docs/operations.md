@@ -10,7 +10,7 @@ Use `/bs @source_bot` to register a source bot, including a guest bot that sends
 
 ## External review of unlisted reports
 
-With `REVIEW_SECRET` configured (see [setup](setup.md#optional-external-review-of-unlisted-reports)), a reviewer works the queue over HTTPS. Nothing inside Telegram announces new entries, so poll the queue on a schedule. An AI agent service that holds the secret, such as Muse, can poll, judge, and resolve entries unattended.
+With `REVIEW_SECRET` configured (see [setup](setup.md#optional-external-review-of-unlisted-reports)), a reviewer works the queue over HTTPS. Nothing inside Telegram announces new entries, so poll the queue on a schedule. An AI agent service that holds the secret, such as Muse, can poll, judge, and resolve entries unattended. A ready-made prompt that hands an agent the polling loop, the judgement standard, and the sample-learning rules is maintained as [the review agent prompt](agent-review.md).
 
 Smoke-test the connection once, interactively, before you leave a reviewer, especially an agent, to work unattended. An agent platform may gate the agent's first call to the Worker behind an interactive approval, above all the `POST` that records a verdict. If that approval is first requested during a scheduled background run, nobody may see the prompt: verdicts stall while queue entries expire. Run both calls once and approve any prompt the platform shows:
 

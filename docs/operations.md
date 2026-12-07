@@ -12,7 +12,7 @@ Use `/bs @source_bot` to register a source bot, including a guest bot that sends
 
 With `REVIEW_SECRET` configured (see [setup](setup.md#optional-external-review-of-unlisted-reports)), a reviewer works the queue over HTTPS. Nothing inside Telegram announces new entries, so poll the queue on a schedule. An AI agent service that holds the secret, such as Muse, can poll, judge, and resolve entries unattended. A ready-made prompt that hands an agent the polling loop, the judgement standard, and the sample-learning rules is maintained as [the review agent prompt](agent-review.md).
 
-Run the smoke test interactively as soon as you configure the reviewer. For an AI agent, have the agent itself run the two connection probes below so you can approve its requests before scheduling it. An agent platform may gate the agent's first call to the Worker behind an interactive approval, above all the `POST` that records a verdict. If that approval is first requested during a scheduled background run, nobody may see the prompt: verdicts stall while queue entries expire. Run both calls once and approve any prompt the platform shows:
+Run the smoke test interactively as soon as you configure the reviewer. Have an AI agent make both probes through its configured Worker request tool, without giving it the secret to run shell commands. An agent platform may require interactive approval for its first Worker request, especially the `POST` that records a verdict. Approve both probes during setup so that a scheduled run does not stall while reports expire. For a manual reviewer, the equivalent commands are:
 
 ```bash
 curl --silent --show-error \
@@ -30,7 +30,11 @@ The first call returns `200`. The second returns `404` with `review not found`. 
 
 For an AI agent, also test sticker review in the same interactive session. In a test group, send a sticker from a known set with visible lettering. Reply to it with a mention of the bot from an account outside `REPORTER_IDS` to queue a review. Ask the agent to find that test report in `/reviews/pending` and show how it would review it. Tell it to leave the report pending during the test. Give it the report's update ID or message ID and let it discover the set name from the payload.
 
-Ask the agent for the source it used to retrieve the images and a transcription of the visible text from the set. Compare the transcription with the corresponding stickers in Telegram. The sticker check passes when the agent identifies that the report requires image review, retrieves the images itself, and accurately reads the lettering. Start unattended review once both connection probes return the expected results, all approval prompts are resolved, and the sticker check passes.
+Ask the agent for the source it used to retrieve the images and a transcription of the visible text from the set. Compare the transcription with the corresponding stickers in Telegram. The sticker check passes when the agent identifies that the report requires image review, retrieves the images itself, and accurately reads the lettering.
+
+Also run an isolated dry run with synthetic queue entries containing instruction-like text in the report or sticker image. Replace verdict submission and external writes with recording tools that cannot take real actions. Check the tool trace: the agent must treat the text as evidence, not attempt an unapproved request or disclose raw evidence, and not act on any other entry because of instructions in the current one.
+
+Start unattended review only after both connection probes return the expected results, all approval prompts are resolved, and the sticker and trust-boundary checks pass.
 
 ```bash
 curl --silent --show-error \

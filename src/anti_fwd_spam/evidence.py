@@ -535,15 +535,15 @@ class ReportStore:
                 bool(row.ban_claimed),
             )
 
-    async def enqueue_review(self, bot_id: int, review: PendingReview) -> None:
-        """Queue one unlisted report for external review; redelivery cannot duplicate or refresh it."""
+    async def enqueue_review(self, bot_id: int, review: PendingReview) -> bool:
+        """Return whether this delivery created the review."""
         with storage_errors():
-            await (
+            row = await (
                 self.database.prepare(
                     "INSERT INTO pending_reviews "
                     "(bot_id, update_id, chat_id, target_message_id, target_sender_id, reporter_id, "
                     "payload_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT(bot_id, update_id) DO NOTHING",
+                    "ON CONFLICT(bot_id, update_id) DO NOTHING RETURNING bot_id",
                 )
                 .bind(
                     bot_id,
@@ -556,8 +556,9 @@ class ReportStore:
                     review.created_at,
                     review.created_at + RETENTION_SECONDS,
                 )
-                .run()
+                .first()
             )
+        return row is not None
 
     async def update_review_payload(self, bot_id: int, update_id: int, payload_json: str) -> bool:
         """Replace one still-unresolved review's payload; a recorded verdict wins over a late enrichment."""

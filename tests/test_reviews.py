@@ -514,6 +514,18 @@ class ReviewStickerImageTests(unittest.IsolatedAsyncioTestCase):
         assert isinstance(message, dict)
         self.assertEqual(message["sticker"], {"emoji": "👍", "set_name": "Example_Set"})
 
+    async def test_redelivered_sticker_report_retains_the_original_score(self) -> None:
+        """user: Given a scored sticker review, When the report is redelivered, Then its score stays the same."""
+        await self.dispatch(sticker_report_update())
+        (original,) = await self.moderator.list_pending_reviews(10)
+        assert isinstance(original["payload"], dict)
+        self.assertEqual(original["payload"]["sticker_spam_probability"], 0.97)
+
+        self.telegram.probability = 0.01
+        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", MODELS)
+        self.assertEqual((await self.dispatch(sticker_report_update())).status, 200)
+        self.assertEqual(await self.moderator.list_pending_reviews(10), [original])
+
     async def test_unlisted_sticker_report_is_queued_when_the_image_is_unreadable(self) -> None:
         """user: Given a sticker whose image cannot be read, When recorded, Then the review is queued unchanged."""
         self.telegram.image = b"not a sticker image"
@@ -529,6 +541,14 @@ class ReviewStickerImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         payload = await self.queued_payload()
         self.assertNotIn("sticker_spam_probability", payload)
+
+    async def test_sticker_report_with_external_review_disabled_skips_the_provider(self) -> None:
+        """user: Given external review is disabled, When a sticker is reported, Then its image stays private."""
+        config = Config(CONFIG.bot_token, CONFIG.webhook_secret, CONFIG.reporter_ids)
+        self.moderator = Moderator(config, self.telegram, self.store, "test_bot", MODELS)
+        self.assertEqual((await self.dispatch(sticker_report_update())).status, 200)
+        self.assertIsNone(self.telegram.decision_body)
+        self.assertNotIn("sticker_spam_probability", await self.queued_payload())
 
     async def test_sticker_report_without_a_configured_model_is_queued_unchanged(self) -> None:
         """user: Given no model provider, When a sticker is reported, Then the review is queued unchanged."""

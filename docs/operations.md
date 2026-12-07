@@ -12,7 +12,7 @@ Use `/bs @source_bot` to register a source bot, including a guest bot that sends
 
 With `REVIEW_SECRET` configured (see [setup](setup.md#optional-external-review-of-unlisted-reports)), a reviewer works the queue over HTTPS. Nothing inside Telegram announces new entries, so poll the queue on a schedule. An AI agent service that holds the secret, such as Muse, can poll, judge, and resolve entries unattended. A ready-made prompt that hands an agent the polling loop, the judgement standard, and the sample-learning rules is maintained as [the review agent prompt](agent-review.md).
 
-Smoke-test the connection once, interactively, before you leave a reviewer, especially an agent, to work unattended. An agent platform may gate the agent's first call to the Worker behind an interactive approval, above all the `POST` that records a verdict. If that approval is first requested during a scheduled background run, nobody may see the prompt: verdicts stall while queue entries expire. Run both calls once and approve any prompt the platform shows:
+Run the smoke test interactively as soon as you configure the reviewer. For an AI agent, have the agent itself run the two connection probes below so you can approve its requests before scheduling it. An agent platform may gate the agent's first call to the Worker behind an interactive approval, above all the `POST` that records a verdict. If that approval is first requested during a scheduled background run, nobody may see the prompt: verdicts stall while queue entries expire. Run both calls once and approve any prompt the platform shows:
 
 ```bash
 curl --silent --show-error \
@@ -26,7 +26,11 @@ curl --silent --show-error -X POST \
   "$WORKER_URL/reviews/resolve"
 ```
 
-The first call returns `200`. The second returns `404` with `review not found`. The probe ID `999999999999` sits far above the update IDs this bot has received, so it cannot belong to a queued report. The call still exercises the full write path: authentication, the storage lookup, and any approval the platform requires. It records no verdict and moderates nothing. Never probe with an ID that appears in the pending list; a verdict for a queued ID is acted on. Zero or negative IDs do not work as probes. The endpoint rejects them as invalid before any storage access, so a `400` from them proves nothing about the write path. The smoke test passes when both calls complete with these results and no approval prompt remains.
+The first call returns `200`. The second returns `404` with `review not found`. The probe ID `999999999999` sits far above the update IDs this bot has received, so it cannot belong to a queued report. The call still exercises the full write path: authentication, the storage lookup, and any approval the platform requires. It records no verdict and moderates nothing. Never probe with an ID that appears in the pending list; a verdict for a queued ID is acted on. Zero or negative IDs do not work as probes. The endpoint rejects them as invalid before any storage access, so a `400` from them proves nothing about the write path.
+
+For an AI agent, also test sticker review in the same interactive session. In a test group, send a sticker from a known set with visible lettering. Reply to it with a mention of the bot from an account outside `REPORTER_IDS` to queue a review. Ask the agent to find that test report in `/reviews/pending` and show how it would review it. Tell it to leave the report pending during the test. Give it the report's update ID or message ID and let it discover the set name from the payload.
+
+Ask the agent for the source it used to retrieve the images and a transcription of the visible text from the set. Compare the transcription with the corresponding stickers in Telegram. The sticker check passes when the agent identifies that the report requires image review, retrieves the images itself, and accurately reads the lettering. Start unattended review once both connection probes return the expected results, all approval prompts are resolved, and the sticker check passes.
 
 ```bash
 curl --silent --show-error \

@@ -646,7 +646,9 @@ class ReportStore:
                 .run()
             )
 
-    async def review_samples(self, bot_id: int, now: int, limit: int) -> list[PendingReview]:
+    async def review_samples(
+        self, bot_id: int, now: int, limit: int, *, after_update_id: int = -1
+    ) -> list[PendingReview]:
         """List resolved samples that kept their payload, oldest first, for rule learning."""
         with storage_errors():
             rows = await (
@@ -654,9 +656,9 @@ class ReportStore:
                     "SELECT update_id, chat_id, target_message_id, target_sender_id, reporter_id, "
                     "payload_json, created_at, resolved_at, outcome FROM pending_reviews "
                     "WHERE bot_id = ? AND resolved_at IS NOT NULL AND payload_json != '' AND expires_at > ? "
-                    "ORDER BY update_id LIMIT ?",
+                    "AND update_id > ? ORDER BY update_id LIMIT ?",
                 )
-                .bind(bot_id, now, limit)
+                .bind(bot_id, now, after_update_id, limit)
                 .all()
             )
         return [_pending_review(row) for row in rows.results]

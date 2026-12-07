@@ -60,7 +60,7 @@ curl --silent --show-error \
   "$WORKER_URL/reviews/samples?limit=20"
 ```
 
-Samples drive no moderation. An agent can study them alongside judged queue entries to find patterns the rules miss and propose rule changes. Samples expire with report evidence, so collect them on the same polling schedule.
+Samples drive no moderation. An agent can study them alongside judged queue entries to find patterns the rules miss and propose rule changes. Samples expire with report evidence, so collect them on the same polling schedule. Start each pass without a cursor. To get the next page, set `after_update_id` to the last sample’s `update_id`. Stop when the response contains fewer samples than the requested limit.
 
 ## False positives and restrictions
 

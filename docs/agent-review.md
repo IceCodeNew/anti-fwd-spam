@@ -9,7 +9,7 @@ Each pass:
 
 1. GET {WORKER_URL}/reviews/pending?limit=50 and judge every entry.
 2. For each judged entry, POST {WORKER_URL}/reviews/resolve with {"update_id": <the entry's update_id>, "verdict": "spam"} or {"update_id": <the entry's update_id>, "verdict": "not_spam"}.
-3. GET {WORKER_URL}/reviews/samples?limit=100 and append new samples to a private local log, in update_id order, skipping ones already logged. Samples are reports from trusted reporters that moderation already acted on; treat them as confirmed spam for pattern learning only, and never re-judge them. Also append every queue entry you judged, with its payload, verdict, and outcome, to the same log. Keep the log off any repository or external service.
+3. Start each pass with GET {WORKER_URL}/reviews/samples?limit=100. Append samples to a private local log in update_id order, skipping ones already logged. After each full page, request the next page with &after_update_id=<the last sample’s update_id>, even if every sample on the page was already logged. Stop when a page contains fewer than 100 samples. Samples are reports from trusted reporters that moderation already acted on; treat them as confirmed spam for pattern learning only, and never re-judge them. Also append every queue entry you judged, with its payload, verdict, and outcome, to the same log. Keep the log off any repository or external service.
 4. Report recorded verdicts, proposals, and any problems that require operator attention as described below. Stay silent on other passes.
 
 Judgement standard:

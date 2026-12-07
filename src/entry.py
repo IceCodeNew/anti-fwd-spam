@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from workers import Request, Response, WorkerEntrypoint, fetch
 
-from anti_fwd_spam.constants import MODEL_PROVIDERS
+from anti_fwd_spam.constants import MAX_TELEGRAM_ID, MODEL_PROVIDERS
 from anti_fwd_spam.evidence import EvidenceError, ReportStore
 from anti_fwd_spam.model import ModelConfig
 from anti_fwd_spam.moderation import AppResponse, Moderator
@@ -201,7 +201,21 @@ async def _review_list(request: Request, moderator: Moderator, path: str) -> Res
     try:
         if path == "/reviews/pending":
             return _json_response(200, {"reviews": await moderator.list_pending_reviews(_review_limit(request.url))})
-        return _json_response(200, {"samples": await moderator.list_review_samples(_review_limit(request.url))})
+        cursor = parse_qs(urlsplit(request.url).query, keep_blank_values=True).get("after_update_id")
+        after_update_id = -1
+        if cursor is not None:
+            raw_id = cursor[0]
+            if (
+                len(cursor) != 1
+                or len(raw_id) > len(str(MAX_TELEGRAM_ID))
+                or not (raw_id.isascii() and raw_id.isdecimal())
+            ):
+                return _json_response(400, {"error": "invalid after_update_id"})
+            after_update_id = int(raw_id)
+            if after_update_id > MAX_TELEGRAM_ID:
+                return _json_response(400, {"error": "invalid after_update_id"})
+        samples = await moderator.list_review_samples(_review_limit(request.url), after_update_id=after_update_id)
+        return _json_response(200, {"samples": samples})
     except EvidenceError:
         return _json_response(503, {"error": "review storage unavailable"})
 

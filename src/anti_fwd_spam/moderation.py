@@ -494,9 +494,11 @@ class Moderator:
         reviews = await self.store.pending_reviews(self.actions.bot_id, int(time.time()), limit)
         return [_review_item(review) for review in reviews]
 
-    async def list_review_samples(self, limit: int) -> list[dict[str, object]]:
+    async def list_review_samples(self, limit: int, *, after_update_id: int = -1) -> list[dict[str, object]]:
         """Return acted listed reports kept as samples so a reviewer can learn rules from them."""
-        samples = await self.store.review_samples(self.actions.bot_id, int(time.time()), limit)
+        samples = await self.store.review_samples(
+            self.actions.bot_id, int(time.time()), limit, after_update_id=after_update_id
+        )
         return [{**_review_item(sample), "outcome": sample.outcome} for sample in samples]
 
     async def _report_listed(self, update: TelegramUpdate) -> AppResponse:

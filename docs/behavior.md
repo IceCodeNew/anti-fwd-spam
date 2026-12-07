@@ -204,7 +204,7 @@ A `not_spam` verdict closes the review and leaves the message and its sender unc
 
 Every listed report that completes its moderation is also recorded as a resolved sample in the same review store. This applies to a reply that mentions the bot, and to a `/bs` reply report after its source or sticker registration. The sample carries the same bounded payload as a queued unlisted report, plus the moderation outcome. It keeps that payload until the entry expires with report evidence. Recording a sample is best-effort: a storage failure never changes the moderation result, and redelivery of the same report does not duplicate its sample. A sample drives no moderation itself.
 
-When `REVIEW_SECRET` is configured, `GET /reviews/samples` lists samples oldest first under the same header authentication as the other review endpoints. An external reviewer can study what trusted reports caught and improve the interception rules. Resolved unlisted reviews are not samples: resolving a review clears its payload, so a resolved unlisted review never appears in the sample list.
+When `REVIEW_SECRET` is configured, `GET /reviews/samples` lists samples in ascending `update_id` order under the same header authentication as the other review endpoints. The optional `after_update_id` query parameter returns only samples whose update IDs are greater than the supplied ID. An invalid cursor returns `400`. An external reviewer can study what trusted reports caught and improve the interception rules. Resolved unlisted reviews are not samples: resolving a review clears its payload, so a resolved unlisted review never appears in the sample list.
 
 ## Edits and retries
 

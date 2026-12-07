@@ -128,3 +128,33 @@ test('user: Given a listed reporter reports spam, When it is acted on, Then it i
   assert.equal(rows[0].outcome, 'banned');
   assert.equal(rows[0].payload.target.state.message.text, 'An offer the filters missed');
 });
+
+test('user: Given more samples than fit on one page, When a reviewer advances past a sample ID, Then later samples are returned without repeats', async () => {
+  await setBindings({ REVIEW_SECRET: reviewSecret });
+  for (const [updateId, messageId, sender] of [[803, 83, 34], [802, 81, 33]]) {
+    const update = listedReport(updateId);
+    update.message.message_id = messageId + 100;
+    update.message.reply_to_message = message(messageId, sender);
+    telegram.send(update.message.reply_to_message);
+    telegram.send(update.message);
+    telegram.members.set(sender, { status: 'member' });
+    assert.equal((await dispatch(update)).status, 200);
+  }
+
+  async function page(query) {
+    const response = await runtime.dispatchFetch(`https://worker.test/reviews/samples?limit=1${query}`, {
+      headers: reviewHeaders,
+    });
+    assert.equal(response.status, 200);
+    const { samples: rows } = await response.json();
+    return rows.map(row => row.update_id);
+  }
+
+  assert.deepEqual(await page(''), [802]);
+  assert.deepEqual(await page('&after_update_id=802'), [803]);
+  assert.deepEqual(await page('&after_update_id=803'), []);
+  const invalid = await runtime.dispatchFetch('https://worker.test/reviews/samples?after_update_id=invalid', {
+    headers: reviewHeaders,
+  });
+  assert.equal(invalid.status, 400);
+});

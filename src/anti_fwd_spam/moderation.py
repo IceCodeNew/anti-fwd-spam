@@ -483,7 +483,7 @@ class Moderator:
         now = int(time.time())
         await self.store.save(key, update.raw_json, now, 0)
         payload = _review_payload(update, target_info, target, source_id=source_id, sticker=sticker)
-        await self.store.enqueue_review(
+        queued = await self.store.enqueue_review(
             self.actions.bot_id,
             PendingReview(
                 update_id=update.update_id,
@@ -495,19 +495,23 @@ class Moderator:
                 created_at=now,
             ),
         )
-        if sticker_file_id(target) is not None:
-            self.background = self._enrich_review_sticker(update.update_id, target, payload)
+        file_id = sticker_file_id(target)
+        if queued and self.config.review_secret is not None and self.models and file_id is not None:
+            self.background = self._enrich_review_sticker(update.update_id, target, payload, file_id)
         return AppResponse(200, "report recorded")
 
     async def _enrich_review_sticker(
-        self, update_id: int, target: dict[str, object], payload: dict[str, object]
+        self, update_id: int, target: dict[str, object], payload: dict[str, object], file_id: str
     ) -> None:
-        """Attach the reported sticker's image classification to its queued review.
-
-        A missing image or classification leaves the queued entry unchanged,
-        so the report is never delayed or dropped by this enrichment.
-        """
-        probability = await self._sticker_spam_probability(target)
+        image = await sticker_image(
+            self.fetcher, self.config.bot_token, file_id, deadline=time.time() + MODEL_TIMEOUT_SECONDS
+        )
+        if image is None:
+            return
+        try:
+            probability = await spam_probability(self.fetcher, self.models[0], model_input(target), image=image)
+        except ModelRetryError:
+            return
         if probability is None:
             return
         with contextlib.suppress(EvidenceError):
@@ -520,23 +524,6 @@ class Moderator:
                     separators=(",", ":"),
                 ),
             )
-
-    async def _sticker_spam_probability(self, target: dict[str, object]) -> float | None:
-        """Classify one reported sticker image with the live path's model call."""
-        if not self.models:
-            return None
-        file_id = sticker_file_id(target)
-        if file_id is None:
-            return None
-        image = await sticker_image(
-            self.fetcher, self.config.bot_token, file_id, deadline=time.time() + MODEL_TIMEOUT_SECONDS
-        )
-        if image is None:
-            return None
-        try:
-            return await spam_probability(self.fetcher, self.models[0], model_input(target), image=image)
-        except ModelRetryError:
-            return None
 
     async def list_pending_reviews(self, limit: int) -> list[dict[str, object]]:
         """Return queued unlisted reports with their bounded target payloads for an external reviewer."""

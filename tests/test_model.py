@@ -107,6 +107,32 @@ class JoinModelInputTests(unittest.TestCase):
         self.assertEqual(content["reply_markup"], ["Advertising offer", "https://example.invalid/offer"])
         self.assertNotIn("private-callback", json.dumps(state))
 
+    def test_reference_origin_marks_where_referenced_content_came_from(self) -> None:
+        """Given in-group and external references, mark their origin; given none, omit the mark."""
+        in_group = model_input(
+            {
+                "from": {"first_name": "Member"},
+                "text": "v",
+                "reply_to_message": {"from": {"first_name": "Other"}, "text": "sample"},
+            }
+        )
+        context = in_group["context"]
+        assert isinstance(context, dict)
+        self.assertEqual(context["reference_origin"], "in_group")
+        external = model_input(
+            {
+                "from": {"first_name": "Member"},
+                "text": "v",
+                "external_reply": {"origin": {"type": "hidden_user", "sender_user_name": "hidden-sender"}},
+                "quote": {"text": "sample"},
+            }
+        )
+        context = external["context"]
+        assert isinstance(context, dict)
+        self.assertEqual(context["reference_origin"], "external")
+        plain = model_input({"from": {"first_name": "Member"}, "text": "hello"})
+        self.assertNotIn("context", plain)
+
     def test_user_sends_only_joining_members_profile_fields(self) -> None:
         """Given a joined account, snapshot its own name and username without identity or authored content."""
         member: dict[str, object] = {

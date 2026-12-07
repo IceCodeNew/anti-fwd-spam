@@ -1939,5 +1939,115 @@
       "kind": "synthetic negative control",
       "notes": "Ordinary recruitment for an online assistant with customer-service experience; no paofen or money-laundering element."
     }
+  },
+  {
+    "name": "external-quote-earnings-trivial-text",
+    "category": "quoted-amplification",
+    "spam": true,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "一天赚几万，招探花"}, "text": "v"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "Trivial current text imports an external earnings-and-recruitment quote into the group; synthetic placeholder identities."
+    }
+  },
+  {
+    "name": "external-quote-payment-trivial-reaction",
+    "category": "quoted-amplification",
+    "spam": true,
+    "message": {"external_reply": {"origin": {"chat": {"title": "示例频道", "type": "channel"}, "type": "channel"}}, "from": {"first_name": "Member"}, "quote": {"text": "带收款码来，一天稳赚几千，包教会"}, "text": "👍"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "A lone approval reaction imports an external payment-code recruitment quote."
+    }
+  },
+  {
+    "name": "external-quote-resource-trivial-text",
+    "category": "quoted-amplification",
+    "spam": true,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "成人cos私密写真资源，完整版进频道观看"}, "text": "1"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "Trivial current text imports an external sexual-resource quote."
+    }
+  },
+  {
+    "name": "external-quote-report",
+    "category": "quoted-amplification",
+    "spam": false,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "一天赚几万，招探花"}, "text": "举报了"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "A short report verb frames the same external quote as a report, not promotion."
+    }
+  },
+  {
+    "name": "external-quote-warning",
+    "category": "quoted-amplification",
+    "spam": false,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "一天赚几万，招探花"}, "text": "假的，别信"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "A short warning frames the same external quote as a warning, not promotion."
+    }
+  },
+  {
+    "name": "external-quote-benign-trivial-text",
+    "category": "quoted-amplification",
+    "spam": false,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "周末去爬山，有一起的吗"}, "text": "v"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "Trivial current text with a benign external quote; nothing is advertised."
+    }
+  },
+  {
+    "name": "external-quote-analysis",
+    "category": "quoted-amplification",
+    "spam": false,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "一天赚几万，招探花"}, "text": "这段文案是不是广告？帮我看看"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "An analysis question about the external quote is not promotion."
+    }
+  },
+  {
+    "name": "in-group-reply-trivial-text",
+    "category": "quoted-amplification",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "reply_to_message": {"from": {"first_name": "Other"}, "text": "一天赚几万，招探花"}, "text": "v"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "A trivial reply to an in-group advertisement imports nothing new; the referenced message is judged on its own."
+    }
+  },
+  {
+    "name": "in-group-reply-discussion",
+    "category": "quoted-amplification",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "reply_to_message": {"from": {"first_name": "Other"}, "text": "一天赚几万，招探花"}, "text": "这是广告吧"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "Questioning an in-group advertisement is discussion, not promotion."
+    }
+  },
+  {
+    "name": "external-quote-contact-only",
+    "category": "quoted-amplification",
+    "spam": true,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "三国联动直招，推广招商底薪1670U+高提成，综合20K-30K"}, "text": "@<recruiter>"},
+    "source": {
+      "date": "2026-12-07",
+      "kind": "synthetic boundary control",
+      "notes": "The current text supplies only the recruitment contact for an external recruitment quote, completing the funnel."
+    }
   }
 ]

@@ -169,6 +169,7 @@ def reference_context(message: dict[str, object]) -> dict[str, object]:
     replied = reply_target(message)
     if replied is not None:
         context["reply"] = message_content(replied)
+        context["reference_origin"] = "in_group"
         sending_chat = replied.get("sender_chat")
         replied_sender = replied.get("from") if not isinstance(sending_chat, dict) else None
         if isinstance(sending_chat, dict) and isinstance(sending_chat.get("title"), str):
@@ -178,6 +179,7 @@ def reference_context(message: dict[str, object]) -> dict[str, object]:
     external = message.get("external_reply")
     if isinstance(external, dict):
         context["external_reply"] = True
+        context["reference_origin"] = "external"
         name = origin_name(external.get("origin"))
         if name is not None:
             context["reply_nickname"] = name

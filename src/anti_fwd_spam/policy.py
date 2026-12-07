@@ -12,6 +12,7 @@ from .constants import (
     MAX_ID_ENTRIES,
     MAX_SECRET_LENGTH,
     MAX_TELEGRAM_ID,
+    MAX_TRIVIAL_TEXT_LENGTH,
     SUPPORTED_CHAT_TYPES,
     SUPPORTED_FORWARD_ORIGINS,
     TOKEN_PART_COUNT,
@@ -19,6 +20,7 @@ from .constants import (
 from .rules import (
     AUTHORED_SPAM_PATTERNS,
     BOT_MENTION_ONLY_RE,
+    QUOTED_SOLICITATION_RE,
     REPEATED_SYMBOLS_RE,
     SEXUAL_ENDORSEMENT_RE,
     SEXUAL_RESOURCE_RE,
@@ -31,9 +33,13 @@ _AUTHORED_WITHOUT_MENTION_TEMPLATE = tuple(
 
 
 def matches_spam_pattern(message: dict[str, object], *, mention_template: bool = True) -> bool:
-    """Check authored fields and the narrow, source-separated sexual endorsement rule."""
+    """Check authored fields and the narrow, source-separated reference rules."""
     texts = _pattern_texts(message)
-    if _endorses_sexual_resource(message) or any(matches_spam_text(text) for text in texts):
+    if (
+        _endorses_sexual_resource(message)
+        or _amplifies_quoted_spam(message)
+        or any(matches_spam_text(text) for text in texts)
+    ):
         return True
     markup = message.get("reply_markup")
     keyboard = markup.get("inline_keyboard") if isinstance(markup, dict) else None
@@ -102,6 +108,27 @@ def _endorses_sexual_resource(message: dict[str, object]) -> bool:
                 name = hidden_name
         references.append((text[:1024], name))
     return any(("资源" in name or "资源" in text) and SEXUAL_RESOURCE_RE.search(text) for text, name in references)
+
+
+def _amplifies_quoted_spam(message: dict[str, object]) -> bool:
+    """Require a trivial current text plus a quote carrying solicitation evidence.
+
+    The current sender contributes almost nothing; the quote they chose to
+    surface is the payload. Only the quote is inspected, never a reply target,
+    a profile or a contact, and only its first 1024 characters.
+    """
+    current = "".join(text for field in ("text", "caption") if isinstance(text := message.get(field), str))
+    if not 1 <= len("".join(current.split())) <= MAX_TRIVIAL_TEXT_LENGTH:
+        return False
+    quote = message.get("quote")
+    if not isinstance(quote, dict) or not isinstance(text := quote.get("text"), str):
+        return False
+    quoted = text[:1024]
+    return (
+        matches_spam_text(quoted)
+        or SEXUAL_RESOURCE_RE.search(quoted) is not None
+        or QUOTED_SOLICITATION_RE.search(quoted) is not None
+    )
 
 
 def matches_spam_text(text: object) -> bool:

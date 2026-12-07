@@ -88,6 +88,13 @@ SEXUAL_RESOURCE_RE = re.compile(
     r"成人.{0,12}私密写真|色情资源.{0,16}(?:完整版|进频道|私聊|观看|下载)|[粉嫩]穴.{0,8}萝莉"
 )
 
+# Solicitation evidence that only counts inside a quote amplified by a trivial
+# current message: a high-earnings lure or prostitution-recruitment slang that
+# the general patterns deliberately do not match in authored text. The 赚 arm
+# excludes 赚钱, and the 入 arm requires a 日/月/年/天 prefix, so ordinary
+# income discussion stays out.
+QUOTED_SOLICITATION_RE = re.compile(r"(?:赚(?!钱)|(?:日|月|年|天)入).{0,4}(?:万|五位数)|(?:招|约|找|寻).{0,3}探花")
+
 
 # Group migration notices (current text and captions only).
 DISABLED_GROUP_NOTICE_RE = re.compile(

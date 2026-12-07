@@ -166,6 +166,42 @@ class AuthoredPatternTests(unittest.TestCase):
                 self.assertFalse(matches_spam_pattern(message))
         self.assertFalse(matches_spam_text("射了"))
 
+    def test_trivial_text_amplifying_quoted_solicitation_matches(self) -> None:
+        quotes = (
+            "一天赚几万\uff0c招探花",
+            "跟着干\uff0c日入五位数",
+            "今晚约探花\uff0c老地方",
+            "源头直出各类账号",
+            "成人私密写真资源完整版",
+        )
+        for quote in quotes:
+            for field in ("text", "caption"):
+                with self.subTest(quote=quote, field=field):
+                    self.assertTrue(matches_spam_pattern({field: "v", "quote": {"text": quote}}))
+        message: dict[str, object] = {
+            "text": "顶",
+            "external_reply": {"origin": {"type": "hidden_user", "sender_user_name": "someone"}},
+            "quote": {"text": "一天赚几万\uff0c招探花"},
+        }
+        self.assertTrue(matches_spam_pattern(message))
+        self.assertTrue(matches_spam_pattern({"text": "冲冲冲", "quote": {"text": "一天赚几万\uff0c招探花"}}))
+
+    def test_quoted_solicitation_keeps_longer_texts_and_benign_quotes(self) -> None:
+        offer = "一天赚几万\uff0c招探花"
+        for text in ("这是广告吧", "好的好的", "管理员请处理这条广告", "   "):
+            with self.subTest(text=text):
+                self.assertFalse(matches_spam_pattern({"text": text, "quote": {"text": offer}}))
+        self.assertFalse(matches_spam_pattern({"quote": {"text": offer}}))
+        self.assertFalse(matches_spam_pattern({"text": "v", "reply_to_message": {"text": offer}}))
+        for quote in (
+            "今天天气不错\uff0c大家早",
+            "这个岗位月收入几千块",
+            "科举第三名称为探花",
+            "赚钱难\uff0c万事开头难",
+        ):
+            with self.subTest(quote=quote):
+                self.assertFalse(matches_spam_pattern({"text": "v", "quote": {"text": quote}}))
+
 
 if __name__ == "__main__":
     unittest.main()

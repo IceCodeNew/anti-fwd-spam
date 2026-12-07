@@ -21,6 +21,7 @@ from tests.test_reviews import (
 
 if TYPE_CHECKING:
     from anti_fwd_spam.actions import AppResponse
+    from tests.test_model import StreamingResponse
 
 
 class StatusTelegram(Telegram):
@@ -33,7 +34,7 @@ class StatusTelegram(Telegram):
 
     async def __call__(
         self, url: str, *, method: str, headers: dict[str, str], body: str | None = None, **_: object
-    ) -> Response:
+    ) -> StreamingResponse | Response:
         assert body is not None
         name = url.rsplit("/", 1)[1]
         parameters = json.loads(body)

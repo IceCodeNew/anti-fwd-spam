@@ -10,9 +10,17 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 from .actions import ADMIN_STATUSES, Actions, AppResponse, BanTarget, user_id
-from .constants import MAX_TELEGRAM_ID, MODEL_CONTENT_FIELDS
+from .constants import MAX_TELEGRAM_ID, MODEL_CONTENT_FIELDS, MODEL_TIMEOUT_SECONDS
 from .evidence import MESSAGE_WINDOW_SECONDS, EvidenceError, PendingReview, ReportStore
-from .model import join_model_input, model_input, profile_ids, sticker_file_id
+from .model import (
+    ModelRetryError,
+    join_model_input,
+    model_input,
+    profile_ids,
+    spam_probability,
+    sticker_file_id,
+    sticker_image,
+)
 from .policy import (
     matches_spam_pattern,
     only_mentions_bot,
@@ -487,7 +495,48 @@ class Moderator:
                 created_at=now,
             ),
         )
+        if sticker_file_id(target) is not None:
+            self.background = self._enrich_review_sticker(update.update_id, target, payload)
         return AppResponse(200, "report recorded")
+
+    async def _enrich_review_sticker(
+        self, update_id: int, target: dict[str, object], payload: dict[str, object]
+    ) -> None:
+        """Attach the reported sticker's image classification to its queued review.
+
+        A missing image or classification leaves the queued entry unchanged,
+        so the report is never delayed or dropped by this enrichment.
+        """
+        probability = await self._sticker_spam_probability(target)
+        if probability is None:
+            return
+        with contextlib.suppress(EvidenceError):
+            await self.store.update_review_payload(
+                self.actions.bot_id,
+                update_id,
+                json.dumps(
+                    {**payload, "sticker_spam_probability": probability},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ),
+            )
+
+    async def _sticker_spam_probability(self, target: dict[str, object]) -> float | None:
+        """Classify one reported sticker image with the live path's model call."""
+        if not self.models:
+            return None
+        file_id = sticker_file_id(target)
+        if file_id is None:
+            return None
+        image = await sticker_image(
+            self.fetcher, self.config.bot_token, file_id, deadline=time.time() + MODEL_TIMEOUT_SECONDS
+        )
+        if image is None:
+            return None
+        try:
+            return await spam_probability(self.fetcher, self.models[0], model_input(target), image=image)
+        except ModelRetryError:
+            return None
 
     async def list_pending_reviews(self, limit: int) -> list[dict[str, object]]:
         """Return queued unlisted reports with their bounded target payloads for an external reviewer."""

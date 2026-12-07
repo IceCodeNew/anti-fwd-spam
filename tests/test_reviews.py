@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import base64
 import json
 import sqlite3
 import unittest
@@ -9,8 +11,10 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from anti_fwd_spam.evidence import RETENTION_SECONDS, PendingReview, ReportStore
+from anti_fwd_spam.model import ModelConfig
 from anti_fwd_spam.moderation import Moderator
 from anti_fwd_spam.policy import Config, ConfigError
+from tests.test_model import StreamingResponse
 
 if TYPE_CHECKING:
     import builtins
@@ -20,6 +24,7 @@ if TYPE_CHECKING:
 NOW = 1_800_000_000
 BOT_ID = 123
 CONFIG = Config("123:token", "secret", frozenset({99}), "review-secret")
+MODELS = (ModelConfig("https://model.invalid/decisions", "test", "test-key"),)
 TARGET_TEXT = "Easy income opportunity, contact me to join today"
 
 
@@ -84,7 +89,7 @@ class Telegram:
 
     async def __call__(
         self, url: str, *, method: str, headers: dict[str, str], body: str | None = None, **_: object
-    ) -> Response:
+    ) -> StreamingResponse | Response:
         assert body is not None
         assert method == "POST"
         assert headers["content-type"] == "application/json"
@@ -105,6 +110,45 @@ class Telegram:
 
     def calls_named(self, name: str) -> list[dict[str, object]]:
         return [parameters for called, parameters in self.calls if called == name]
+
+
+def _streamed(data: bytes) -> StreamingResponse:
+    async def read_body() -> bytes:
+        return data
+
+    return StreamingResponse(read_body, asyncio.Event())
+
+
+class StickerTelegram(Telegram):
+    """Serve a sticker file and a canned image classification alongside the Telegram fake."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.probability: float | None = 0.97
+        self.decision_body: str | None = None
+        fixtures = json.loads(Path(__file__).with_name("sticker-images.json").read_text())
+        self.image = base64.b64decode(fixtures["promo"])
+
+    async def __call__(
+        self, url: str, *, method: str, headers: dict[str, str], body: str | None = None, **_: object
+    ) -> StreamingResponse | Response:
+        if "/file/bot" in url:
+            return _streamed(self.image)
+        if url.endswith("/decisions"):
+            self.decision_body = body
+            answers: object = (
+                [{"name": "spam", "type": "predicate", "probability": self.probability}]
+                if self.probability is not None
+                else []
+            )
+            return _streamed(json.dumps({"answers": answers}).encode())
+        if url.rsplit("/", 1)[-1] == "getFile":
+            return _streamed(
+                json.dumps(
+                    {"ok": True, "result": {"file_path": "stickers/file_1.webp", "file_size": len(self.image)}}
+                ).encode()
+            )
+        return await super().__call__(url, method=method, headers=headers, body=body)
 
 
 def target_message() -> dict[str, object]:
@@ -128,6 +172,32 @@ def report_update(update_id: int = 500, reporter: int = 42) -> dict[str, object]
             "text": "@test_bot spam",
             "entities": [{"type": "mention", "offset": 0, "length": 9}],
             "reply_to_message": target_message(),
+        },
+    }
+
+
+def sticker_report_update(update_id: int = 500, reporter: int = 42) -> dict[str, object]:
+    return {
+        "update_id": update_id,
+        "message": {
+            "message_id": 95,
+            "date": NOW,
+            "chat": {"id": -100, "type": "supergroup"},
+            "from": {"id": reporter, "is_bot": False, "first_name": "Member"},
+            "text": "@test_bot",
+            "entities": [{"type": "mention", "offset": 0, "length": 9}],
+            "reply_to_message": {
+                "message_id": 81,
+                "date": NOW,
+                "chat": {"id": -100, "type": "supergroup"},
+                "from": {"id": 33, "is_bot": False, "first_name": "Spammer"},
+                "sticker": {
+                    "file_id": "sticker-file-1",
+                    "file_unique_id": "stk1",
+                    "set_name": "Example_Set",
+                    "emoji": "👍",
+                },
+            },
         },
     }
 
@@ -371,6 +441,17 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.moderator.resolve_review(500, "maybe")).status, 400)
         self.assertEqual(len(await self.moderator.list_pending_reviews(10)), 1)
 
+    async def test_review_payload_update_skips_a_resolved_review(self) -> None:
+        """user: Given a resolved review, When a late enrichment arrives, Then the recorded verdict wins."""
+        await self.dispatch(report_update())
+        self.assertTrue(await self.store.update_review_payload(BOT_ID, 500, '{"sticker_spam_probability": 0.97}'))
+        row = (await self.queued())[0]
+        self.assertEqual(json.loads(row.payload_json)["sticker_spam_probability"], 0.97)
+        await self.moderator.resolve_review(500, "not_spam")
+        self.assertFalse(await self.store.update_review_payload(BOT_ID, 500, '{"sticker_spam_probability": 0.01}'))
+        row = (await self.queued())[0]
+        self.assertEqual(row.payload_json, "")
+
     async def test_expired_reviews_leave_the_queue(self) -> None:
         """user: Given a review past its retention, When expiry runs, Then it no longer awaits a verdict."""
         await self.store.enqueue_review(
@@ -388,6 +469,74 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.store.pending_reviews(BOT_ID, NOW, 10), [])
         await self.store.expire(NOW)
         self.assertEqual(await self.queued(), [])
+
+
+class ReviewStickerImageTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.clock = patch("time.time", return_value=NOW)
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
+        self.database = Database()
+        self.addCleanup(self.database.connection.close)
+        self.store = ReportStore(self.database)
+        self.telegram = StickerTelegram()
+        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", MODELS)
+        await self.store.remember_message(BOT_ID, -100, 80, 33, NOW)
+        await self.store.remember_message(BOT_ID, -100, 81, 33, NOW)
+
+    async def dispatch(self, update: dict[str, object]) -> AppResponse:
+        response = await self.moderator.process("application/json", json.dumps(update).encode())
+        if self.moderator.background is not None:
+            await self.moderator.background
+        return response
+
+    async def queued_payload(self) -> dict[str, object]:
+        rows = await self.database.prepare("SELECT * FROM pending_reviews").all()
+        self.assertEqual(len(rows.results), 1)
+        payload = json.loads(rows.results[0].payload_json)
+        assert isinstance(payload, dict)
+        return payload
+
+    async def test_unlisted_sticker_report_carries_the_image_classification(self) -> None:
+        """user: Given an unlisted report on a sticker, When it is recorded, Then the review carries the image score."""
+        response = await self.dispatch(sticker_report_update())
+        self.assertEqual(response.status, 200)
+        payload = await self.queued_payload()
+        self.assertEqual(payload["sticker_spam_probability"], 0.97)
+        self.assertIsNone(payload["sticker"])
+        assert self.telegram.decision_body is not None
+        self.assertIn("data:image/webp;base64,", self.telegram.decision_body)
+        target = payload["target"]
+        assert isinstance(target, dict)
+        state = target["state"]
+        assert isinstance(state, dict)
+        message = state["message"]
+        assert isinstance(message, dict)
+        self.assertEqual(message["sticker"], {"emoji": "👍", "set_name": "Example_Set"})
+
+    async def test_unlisted_sticker_report_is_queued_when_the_image_is_unreadable(self) -> None:
+        """user: Given a sticker whose image cannot be read, When recorded, Then the review is queued unchanged."""
+        self.telegram.image = b"not a sticker image"
+        response = await self.dispatch(sticker_report_update())
+        self.assertEqual(response.status, 200)
+        payload = await self.queued_payload()
+        self.assertNotIn("sticker_spam_probability", payload)
+
+    async def test_unlisted_sticker_report_is_queued_when_classification_fails(self) -> None:
+        """user: Given a model answer that carries no score, When recorded, Then the review is queued unchanged."""
+        self.telegram.probability = None
+        response = await self.dispatch(sticker_report_update())
+        self.assertEqual(response.status, 200)
+        payload = await self.queued_payload()
+        self.assertNotIn("sticker_spam_probability", payload)
+
+    async def test_sticker_report_without_a_configured_model_is_queued_unchanged(self) -> None:
+        """user: Given no model provider, When a sticker is reported, Then the review is queued unchanged."""
+        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", ())
+        response = await self.dispatch(sticker_report_update())
+        self.assertEqual(response.status, 200)
+        payload = await self.queued_payload()
+        self.assertNotIn("sticker_spam_probability", payload)
 
 
 class ReviewConfigurationTests(unittest.TestCase):

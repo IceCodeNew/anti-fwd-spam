@@ -559,6 +559,19 @@ class ReportStore:
                 .run()
             )
 
+    async def update_review_payload(self, bot_id: int, update_id: int, payload_json: str) -> bool:
+        """Replace one still-unresolved review's payload; a recorded verdict wins over a late enrichment."""
+        with storage_errors():
+            row = await (
+                self.database.prepare(
+                    "UPDATE pending_reviews SET payload_json = ? WHERE bot_id = ? AND update_id = ? "
+                    "AND resolved_at IS NULL RETURNING bot_id",
+                )
+                .bind(payload_json, bot_id, update_id)
+                .first()
+            )
+        return row is not None
+
     async def pending_reviews(self, bot_id: int, now: int, limit: int) -> list[PendingReview]:
         """List unresolved, unexpired reviews oldest first for an external reviewer."""
         with storage_errors():

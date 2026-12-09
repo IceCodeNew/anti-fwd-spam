@@ -25,6 +25,10 @@ async function samples(headers = reviewHeaders) {
   return runtime.dispatchFetch('https://worker.test/reviews/samples', { headers });
 }
 
+async function instructions(headers = reviewHeaders) {
+  return runtime.dispatchFetch('https://worker.test/reviews/instructions', { headers });
+}
+
 function listedReport(updateId = 802) {
   const target = { ...message(81, 33), text: 'An offer the filters missed' };
   return {
@@ -49,6 +53,22 @@ test('user: Given no review secret, When the review endpoints are called, Then t
   assert.equal((await pending()).status, 404);
   assert.equal((await resolve(800, 'spam')).status, 404);
   assert.equal((await samples()).status, 404);
+  assert.equal((await instructions()).status, 404);
+});
+
+test('user: Given a review secret, When a reviewer fetches the decision instructions, Then the Worker serves the model\u2019s own instructions', async () => {
+  await setBindings({ REVIEW_SECRET: reviewSecret });
+  const wrong = await instructions({ 'x-review-secret': 'wrong' });
+  assert.equal(wrong.status, 401);
+  const served = await instructions();
+  assert.equal(served.status, 200);
+  const { instructions: text } = await served.json();
+  assert.ok(text.startsWith('当前发送者是否正在发布群聊垃圾广告'));
+  const posted = await runtime.dispatchFetch('https://worker.test/reviews/instructions', {
+    method: 'POST',
+    headers: reviewHeaders,
+  });
+  assert.equal(posted.status, 405);
 });
 
 test('user: Given a review secret, When a reviewer smoke-tests resolve with an unqueued update ID, Then the probe is rejected without action', async () => {

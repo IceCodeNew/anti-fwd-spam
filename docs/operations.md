@@ -42,7 +42,7 @@ curl --silent --show-error \
   "$WORKER_URL/reviews/pending?limit=20"
 ```
 
-Each entry shows the report's `update_id`, the target's chat and message IDs, the sender and reporter IDs, and the reported message's bounded content. The `limit` parameter accepts 1 to 100 and defaults to 20. Judge the content by the same standard as model classification. The current sender promoting an offer or recruiting is spam; warnings, reports, and discussion about an offer are not.
+Each entry shows the report's `update_id`, the target's chat and message IDs, the sender and reporter IDs, and the reported message's bounded content. The `limit` parameter accepts 1 to 100 and defaults to 20. Judge the content by the same standard as model classification. That standard is not paraphrased here: `GET /reviews/instructions`, under the same header authentication, returns the decision instructions the model itself receives, served from the deployed Worker so they cannot drift from it.
 
 Record the verdict with the same `update_id`:
 

@@ -31,7 +31,7 @@ from .policy import (
 )
 from .reporting import Reporting, ReportingPlugin
 from .sources import command_argument, replied_source, resolve_source, sticker_set_argument
-from .tasks import ModelTasks
+from .tasks import ModelTasks, enrich_profiles
 from .telegram import DeleteOutcome, Fetch, TelegramError, call_method, delete_message
 
 MODEL_TASK_STORAGE_FAILURE = "model task storage unavailable; retry pending"
@@ -469,9 +469,12 @@ class Moderator:
 
         No moderation action is taken here. The queue entry carries the reported
         message's bounded model input so a reviewer can judge it before its
-        evidence expires. A bare /bs reply also carries its source and sticker
-        identity, still unregistered, so a later spam verdict can apply the
-        same registration a listed reporter's command would have made.
+        evidence expires; a background step then enriches that input with the
+        same profile lookups classification performs, so the reviewer judges
+        the same context the decision model would receive. A bare /bs reply
+        also carries its source and sticker identity, still unregistered, so
+        a later spam verdict can apply the same registration a listed
+        reporter's command would have made.
         """
         target_info = reported_target(update)
         target = reply_target(update.message)
@@ -495,34 +498,39 @@ class Moderator:
                 created_at=now,
             ),
         )
-        file_id = sticker_file_id(target)
-        if queued and self.config.review_secret is not None and self.models and file_id is not None:
-            self.background = self._enrich_review_sticker(update.update_id, target, payload, file_id)
+        self.background = (
+            self._enrich_review(update.update_id, target_info, target, payload)
+            if queued and self.config.review_secret is not None
+            else None
+        )
         return AppResponse(200, "report recorded")
 
-    async def _enrich_review_sticker(
-        self, update_id: int, target: dict[str, object], payload: dict[str, object], file_id: str
+    async def _enrich_review(
+        self, update_id: int, target_info: BanTarget, target: dict[str, object], payload: dict[str, object]
     ) -> None:
-        image = await sticker_image(
-            self.fetcher, self.config.bot_token, file_id, deadline=time.time() + MODEL_TIMEOUT_SECONDS
-        )
-        if image is None:
-            return
-        try:
-            probability = await spam_probability(self.fetcher, self.models[0], model_input(target), image=image)
-        except ModelRetryError:
-            return
-        if probability is None:
-            return
+        state = model_input(target)
+        await enrich_profiles(state, profile_ids(target), target_info.user_id, self.fetcher, self.config.bot_token)
+        target_payload = payload.get("target")
+        enriched: dict[str, object] = {
+            **payload,
+            "target": {**(target_payload if isinstance(target_payload, dict) else {}), "state": state},
+        }
+        file_id = sticker_file_id(target)
+        if file_id is not None and self.models:
+            image = await sticker_image(
+                self.fetcher, self.config.bot_token, file_id, deadline=time.time() + MODEL_TIMEOUT_SECONDS
+            )
+            probability: float | None = None
+            if image is not None:
+                with contextlib.suppress(ModelRetryError):
+                    probability = await spam_probability(self.fetcher, self.models[0], state, image=image)
+            if probability is not None:
+                enriched = {**enriched, "sticker_spam_probability": probability}
         with contextlib.suppress(EvidenceError):
             await self.store.update_review_payload(
                 self.actions.bot_id,
                 update_id,
-                json.dumps(
-                    {**payload, "sticker_spam_probability": probability},
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                ),
+                json.dumps(enriched, ensure_ascii=False, separators=(",", ":")),
             )
 
     async def list_pending_reviews(self, limit: int) -> list[dict[str, object]]:

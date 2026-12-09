@@ -16,6 +16,7 @@ from anti_fwd_spam.evidence import EvidenceError, ReportStore
 from anti_fwd_spam.model import ModelConfig
 from anti_fwd_spam.moderation import AppResponse, Moderator
 from anti_fwd_spam.policy import Config, ConfigError
+from anti_fwd_spam.rules import INSTRUCTIONS
 from anti_fwd_spam.tasks import ModelTasks
 
 MAX_UPDATE_BYTES = 1_048_576
@@ -23,7 +24,7 @@ MAX_REVIEW_BODY_BYTES = 4_096
 MAX_REVIEW_LIMIT = 100
 DEFAULT_REVIEW_LIMIT = 20
 SCHEDULED_TASKS_PER_RUN = 3
-REVIEW_PATHS = frozenset({"/reviews/pending", "/reviews/resolve", "/reviews/samples"})
+REVIEW_PATHS = frozenset({"/reviews/pending", "/reviews/resolve", "/reviews/samples", "/reviews/instructions"})
 
 
 def _environment_string(env: object, name: str, *, default: str | None = None) -> str | None:
@@ -91,6 +92,8 @@ class Default(WorkerEntrypoint):
             bot_username,
             self._get_models(),
         )
+        if path == "/reviews/instructions":
+            return _review_instructions(request)
         if path in {"/reviews/pending", "/reviews/samples"}:
             return await _review_list(request, moderator, path)
         if request.method is not HTTPMethod.POST:
@@ -192,6 +195,13 @@ async def _review_resolve(request: Request, moderator: Moderator) -> Response:
         return _json_response(400, {"error": "invalid review resolution"})
     result = await moderator.resolve_review(update_id, verdict)
     return _json_response(result.status, {"result": result.body})
+
+
+def _review_instructions(request: Request) -> Response:
+    """Serve the decision model's own instructions so a reviewer judges by the model's standard."""
+    if request.method is not HTTPMethod.GET:
+        return _json_response(405, {"error": "method not allowed"})
+    return _json_response(200, {"instructions": INSTRUCTIONS})
 
 
 async def _review_list(request: Request, moderator: Moderator, path: str) -> Response:

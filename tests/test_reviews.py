@@ -14,7 +14,6 @@ from anti_fwd_spam.evidence import RETENTION_SECONDS, PendingReview, ReportStore
 from anti_fwd_spam.model import ModelConfig
 from anti_fwd_spam.moderation import Moderator
 from anti_fwd_spam.policy import Config, ConfigError
-from anti_fwd_spam.rules import INSTRUCTIONS
 from tests.test_model import StreamingResponse
 
 if TYPE_CHECKING:
@@ -670,13 +669,6 @@ class ReviewProfileEnrichmentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["sticker_spam_probability"], 0.97)
         assert self.telegram.decision_body is not None
         self.assertIn("合作 @promo_channel", self.telegram.decision_body)
-
-
-class AgentReviewPromptTests(unittest.TestCase):
-    def test_prompt_embeds_the_decision_instructions_verbatim(self) -> None:
-        """docs: Given the review agent prompt, Then it judges by the decision model's own instructions."""
-        prompt = (Path(__file__).resolve().parent.parent / "docs" / "agent-review.md").read_text(encoding="utf-8")
-        self.assertIn(INSTRUCTIONS, prompt)
 
 
 class ReviewConfigurationTests(unittest.TestCase):

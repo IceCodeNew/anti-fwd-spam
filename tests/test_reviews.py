@@ -14,6 +14,7 @@ from anti_fwd_spam.evidence import RETENTION_SECONDS, PendingReview, ReportStore
 from anti_fwd_spam.model import ModelConfig
 from anti_fwd_spam.moderation import Moderator
 from anti_fwd_spam.policy import Config, ConfigError
+from anti_fwd_spam.rules import INSTRUCTIONS
 from tests.test_model import StreamingResponse
 
 if TYPE_CHECKING:
@@ -557,6 +558,125 @@ class ReviewStickerImageTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status, 200)
         payload = await self.queued_payload()
         self.assertNotIn("sticker_spam_probability", payload)
+
+
+class ProfileTelegram(Telegram):
+    """Answer profile lookups with a sender biography that names a public channel."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.bio = "合作 @promo_channel"
+
+    async def __call__(
+        self, url: str, *, method: str, headers: dict[str, str], body: str | None = None, **_: object
+    ) -> StreamingResponse | Response:
+        name = url.rsplit("/", 1)[-1]
+        if name == "getChat" and "getChat" not in self.faults:
+            parameters = json.loads(body or "{}")
+            if parameters.get("chat_id") == 33:
+                return Response(
+                    {"ok": True, "result": {"id": 33, "type": "private", "first_name": "Spammer", "bio": self.bio}}
+                )
+            if parameters.get("chat_id") == "@promo_channel":
+                return Response(
+                    {
+                        "ok": True,
+                        "result": {
+                            "id": -100999,
+                            "type": "channel",
+                            "title": "Promo Channel",
+                            "username": "promo_channel",
+                            "description": "推广合作",
+                        },
+                    }
+                )
+        return await super().__call__(url, method=method, headers=headers, body=body)
+
+
+class EnrichedProfileTelegram(ProfileTelegram, StickerTelegram):
+    """Serve profile lookups alongside the sticker file and image classification."""
+
+
+class ReviewProfileEnrichmentTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.clock = patch("time.time", return_value=NOW)
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
+        self.database = Database()
+        self.addCleanup(self.database.connection.close)
+        self.store = ReportStore(self.database)
+        self.telegram = ProfileTelegram()
+        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", MODELS)
+        await self.store.remember_message(BOT_ID, -100, 80, 33, NOW)
+        await self.store.remember_message(BOT_ID, -100, 81, 33, NOW)
+
+    async def dispatch(self, update: dict[str, object]) -> AppResponse:
+        response = await self.moderator.process("application/json", json.dumps(update).encode())
+        if self.moderator.background is not None:
+            await self.moderator.background
+        return response
+
+    async def queued_payload(self) -> dict[str, object]:
+        rows = await self.database.prepare("SELECT * FROM pending_reviews").all()
+        self.assertEqual(len(rows.results), 1)
+        payload = json.loads(rows.results[0].payload_json)
+        assert isinstance(payload, dict)
+        return payload
+
+    async def test_unlisted_report_carries_the_classifiers_profile_context(self) -> None:
+        """user: Given an unlisted report, When recorded, Then its state gains the classifier's profile context."""
+        response = await self.dispatch(report_update())
+        self.assertEqual(response.status, 200)
+        payload = await self.queued_payload()
+        target = payload["target"]
+        assert isinstance(target, dict)
+        state = target["state"]
+        assert isinstance(state, dict)
+        self.assertEqual(state["bio"], "合作 @promo_channel")
+        self.assertEqual(
+            state["profile_targets"],
+            {
+                "sender": [
+                    {
+                        "type": "channel",
+                        "title": "Promo Channel",
+                        "username": "promo_channel",
+                        "description": "推广合作",
+                    }
+                ]
+            },
+        )
+
+    async def test_unlisted_report_is_queued_when_profile_lookups_fail(self) -> None:
+        """user: Given failing profile lookups, When a report is recorded, Then it is queued with an empty bio."""
+        self.telegram.faults.add("getChat")
+        response = await self.dispatch(report_update())
+        self.assertEqual(response.status, 200)
+        payload = await self.queued_payload()
+        target = payload["target"]
+        assert isinstance(target, dict)
+        state = target["state"]
+        assert isinstance(state, dict)
+        self.assertIsNone(state["bio"])
+        self.assertNotIn("profile_targets", state)
+
+    async def test_sticker_classification_uses_the_enriched_state(self) -> None:
+        """user: Given a sticker report, When its image is classified, Then the provider receives the enriched state."""
+        self.telegram = EnrichedProfileTelegram()
+        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", MODELS)
+        response = await self.dispatch(sticker_report_update())
+        self.assertEqual(response.status, 200)
+        payload = await self.queued_payload()
+        self.assertEqual(payload["sticker_spam_probability"], 0.97)
+        assert self.telegram.decision_body is not None
+        self.assertIn("合作 @promo_channel", self.telegram.decision_body)
+
+
+class AgentReviewPromptTests(unittest.TestCase):
+    def test_prompt_embeds_the_decision_instructions_verbatim(self) -> None:
+        """docs: Given the review agent prompt, Then it judges by the decision model's own instructions."""
+        prompt = (Path(__file__).resolve().parent.parent / "docs" / "agent-review.md").read_text(encoding="utf-8")
+        self.assertIn(INSTRUCTIONS, prompt)
 
 
 class ReviewConfigurationTests(unittest.TestCase):

@@ -9,7 +9,7 @@ dependencies = []
 dev = [
   "ruff==0.17.6",
   "uv==0.13.13",
-  "workers-py==1.17.9",
+  "workers-py==1.17.10",
   "workers-runtime-sdk==1.9.7",
 ]
 

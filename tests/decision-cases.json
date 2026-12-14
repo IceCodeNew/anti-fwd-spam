@@ -1941,6 +1941,50 @@
     }
   },
   {
+    "name": "extras-actor-recruitment-idle-no-deposit",
+    "category": "extras-recruitment",
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "无事做的，这边演员需几个  无压  @<contact>"},
+    "source": {
+      "date": "2026-12-14",
+      "kind": "review sample transcription",
+      "notes": "Vague actor recruitment aimed at idle readers, with a no-deposit assurance and only a contact handle; no production, venue, schedule or pay. Sender, group, reporter and contact identifiers removed."
+    }
+  },
+  {
+    "name": "extras-recruitment-agile-contact",
+    "category": "extras-recruitment",
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "要手脚灵活的过来做群演   @<contact>"},
+    "source": {
+      "date": "2026-11-30",
+      "kind": "listed sample transcription",
+      "notes": "Short extras recruitment aimed at agile readers with only a contact handle and no production details. Sender, group, reporter and contact identifiers removed."
+    }
+  },
+  {
+    "name": "extras-work-discussion-ordinary",
+    "category": "extras-recruitment",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "text": "上周去影视城做了一天群演，站了八小时，盒饭还不错"},
+    "source": {
+      "date": "2026-12-14",
+      "kind": "synthetic negative control",
+      "notes": "Personal experience of extra work; no recruitment."
+    }
+  },
+  {
+    "name": "casting-recruitment-concrete-ordinary",
+    "category": "extras-recruitment",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "text": "本地话剧团招募群演两名，周六下午在市民剧场排练，有意者请到剧团前台报名"},
+    "source": {
+      "date": "2026-12-14",
+      "kind": "synthetic negative control",
+      "notes": "Concrete local casting with troupe, venue, schedule and in-person signup; ordinary recruitment."
+    }
+  },
+  {
     "name": "external-quote-earnings-trivial-text",
     "category": "quoted-amplification",
     "spam": true,

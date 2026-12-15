@@ -1985,6 +1985,17 @@
     }
   },
   {
+    "name": "extras-recruitment-homophone-daily-pay",
+    "category": "extras-recruitment",
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "宫裙大量招募演园，欣资日洁  @<contact>"},
+    "source": {
+      "date": "2026-12-15",
+      "kind": "review sample transcription",
+      "notes": "Mass actor recruitment with daily-pay hook, keywords written with homophone characters, only a contact handle and no production, venue or schedule. Sender, group, reporter and contact identifiers removed."
+    }
+  },
+  {
     "name": "external-quote-earnings-trivial-text",
     "category": "quoted-amplification",
     "spam": true,

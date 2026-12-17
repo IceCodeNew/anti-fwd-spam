@@ -22,6 +22,7 @@ from .model import (
     sticker_image,
 )
 from .policy import (
+    forwarded_sample_target,
     matches_spam_pattern,
     only_mentions_bot,
     parse_update,
@@ -127,17 +128,24 @@ def reporter_id(update: TelegramUpdate) -> int | None:
     return user_id(update.message, include_bots=True)
 
 
-def _review_payload(
+def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, including its kind.
     update: TelegramUpdate,
     target_info: BanTarget,
     target: dict[str, object],
     *,
     source_id: int | None,
     sticker: tuple[str, bool] | None,
+    kind: str = "report",
 ) -> dict[str, object]:
-    """Shape one reported message into the bounded payload stored for external review."""
+    """Shape one reported message into the bounded payload stored for external review.
+
+    ``kind`` is written on every row so a consumer never has to treat a missing
+    key as the moderation-carrying default.
+    """
     sender_chat = target.get("sender_chat")
+    sender_chat_id = sender_chat.get("id") if isinstance(sender_chat, dict) else None
     return {
+        "kind": kind,
         "reporter_id": reporter_id(update),
         "source_id": source_id,
         "sticker": {"identity": sticker[0], "whole_set": sticker[1]} if sticker is not None else None,
@@ -145,7 +153,7 @@ def _review_payload(
             "chat_id": update.chat_id,
             "message_id": target_info.message_id,
             "sender_id": target_info.user_id,
-            "sender_chat_id": sender_chat.get("id") if isinstance(sender_chat, dict) else None,
+            "sender_chat_id": sender_chat_id if type(sender_chat_id) is int else None,
             "state": model_input(target),
         },
     }
@@ -166,45 +174,6 @@ def _review_item(review: PendingReview) -> dict[str, object]:
         "created_at": review.created_at,
         "payload": payload if isinstance(payload, dict) else {},
     }
-
-
-def _dm_sample_target(
-    message: dict[str, object],
-) -> tuple[dict[str, object], int | None, int | None] | None:
-    """Rebuild a forwarded message as its origin sender's message for review.
-
-    The submitter's own identity is dropped: the review state must describe
-    the original sender, exactly as classification would see the message in
-    its home group. A hidden origin keeps only its visible name; a chat or
-    channel origin keeps the sending chat and its title.
-    """
-    origin = message.get("forward_origin")
-    if not isinstance(origin, dict):
-        return None
-    target = {
-        key: value
-        for key, value in message.items()
-        if key not in {"forward_origin", "reply_to_message", "external_reply", "quote", "sender_chat"}
-    }
-    origin_type = origin.get("type")
-    if origin_type == "user" and isinstance(origin.get("sender_user"), dict):
-        sender = origin["sender_user"]
-        target["from"] = sender
-        identifier = sender.get("id")
-        return target, identifier if type(identifier) is int else None, None
-    if origin_type == "hidden_user":
-        name = origin.get("sender_user_name")
-        target["from"] = {"first_name": name if isinstance(name, str) else ""}
-        return target, None, None
-    if origin_type in {"chat", "channel"}:
-        sending_chat = origin.get("sender_chat") if origin_type == "chat" else origin.get("chat")
-        if isinstance(sending_chat, dict):
-            title = sending_chat.get("title")
-            target["from"] = {"first_name": title if isinstance(title, str) else ""}
-            target["sender_chat"] = sending_chat
-            identifier = sending_chat.get("id")
-            return target, None, identifier if type(identifier) is int else None
-    return None
 
 
 def recent(sent_at: int, now: int) -> bool:
@@ -291,7 +260,7 @@ class Moderator:
         return response if response is not None else await self.process_update(update)
 
     async def process_update(self, update: TelegramUpdate) -> AppResponse:
-        """Route a group message through account, source, report and content policies."""
+        """Route a group message through its policies, or a private message to sample submission."""
         if not update.in_group:
             return await self._process_private(update) if update.chat_type == "private" else AppResponse(200, "ignored")
         try:
@@ -565,27 +534,18 @@ class Moderator:
         groups the bot does not moderate, with the origin sender's bounded
         model input enriched exactly like a queued report's. Resolving it
         only records the verdict.
+
+        An edited submission is ignored, because an edit re-authors the
+        forwarded text under the original sender's identity. Without a
+        configured review secret no reviewer can reach the queue, so nothing
+        is stored and no acknowledgement is sent.
         """
-        rebuilt = _dm_sample_target(update.message)
-        if update.update_id is None or rebuilt is None:
-            return AppResponse(400, "invalid sample")
-        target, sender_id, sender_chat_id = rebuilt
-        set_name = sticker_set_name(target)
-        identity = set_name or sticker_unique_id(target)
-        sticker = (identity, set_name is not None) if identity is not None else None
-        payload: dict[str, object] = {
-            "kind": "dm_sample",
-            "reporter_id": reporter_id(update),
-            "source_id": None,
-            "sticker": {"identity": sticker[0], "whole_set": sticker[1]} if sticker is not None else None,
-            "target": {
-                "chat_id": update.chat_id,
-                "message_id": update.message_id,
-                "sender_id": sender_id,
-                "sender_chat_id": sender_chat_id,
-                "state": model_input(target),
-            },
-        }
+        rebuilt = forwarded_sample_target(update.message)
+        if update.edited or update.update_id is None or rebuilt is None or self.config.review_secret is None:
+            return AppResponse(200, "ignored")
+        target, sender_id = rebuilt
+        target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
+        payload = _review_payload(update, target_info, target, source_id=None, sticker=None, kind="dm_sample")
         now = int(time.time())
         queued = await self.store.enqueue_review(
             self.actions.bot_id,
@@ -599,12 +559,7 @@ class Moderator:
                 created_at=now,
             ),
         )
-        target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
-        self.background = (
-            self._enrich_review(update.update_id, target_info, target, payload)
-            if queued and self.config.review_secret is not None
-            else None
-        )
+        self.background = self._enrich_review(update.update_id, target_info, target, payload) if queued else None
         if queued:
             with contextlib.suppress(TelegramError):
                 await call_method(
@@ -715,6 +670,8 @@ class Moderator:
                 payload = json.loads(review.payload_json)
             except json.JSONDecodeError:
                 payload = {}
+            # Every payload this Worker writes carries an explicit kind; a row
+            # without one was queued before that and is a report.
             if isinstance(payload, dict) and payload.get("kind") == "dm_sample":
                 outcome = "sample_recorded" if verdict == "spam" else "kept"
             elif verdict == "not_spam":

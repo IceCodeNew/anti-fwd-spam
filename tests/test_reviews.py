@@ -277,6 +277,7 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
             (row.chat_id, row.target_message_id, row.target_sender_id, row.reporter_id), (-100, 81, 33, 42)
         )
         payload = json.loads(row.payload_json)
+        self.assertEqual(payload["kind"], "report")
         self.assertEqual(payload["target"]["state"]["message"]["text"], TARGET_TEXT)
         self.assertEqual(payload["target"]["state"]["nickname"], "Spammer")
         pending = await self.moderator.list_pending_reviews(10)
@@ -573,8 +574,12 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
     async def test_resolve_not_spam_keeps_the_sample(self) -> None:
         """user: Given a queued sample, When the verdict is not_spam, Then it closes as kept."""
         await self.dispatch(dm_sample_update())
+        self.telegram.calls.clear()
         response = await self.moderator.resolve_review(600, "not_spam")
         self.assertEqual((response.status, response.body), (200, "review resolved; kept"))
+        self.assertEqual(self.telegram.calls, [])
+        row = (await self.queued())[0]
+        self.assertEqual((row.verdict, row.outcome), ("not_spam", "kept"))
 
     async def test_redelivery_does_not_duplicate_the_sample(self) -> None:
         """user: Given the same forward delivered twice, When both arrive, Then one sample is queued."""
@@ -585,6 +590,10 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
 
     async def sources(self) -> list[SimpleNamespace]:
         rows = await self.database.prepare("SELECT * FROM blacklisted_sources").all()
+        return rows.results
+
+    async def sticker_sets(self) -> list[SimpleNamespace]:
+        rows = await self.database.prepare("SELECT * FROM blacklisted_sticker_sets").all()
         return rows.results
 
     async def test_forwarded_command_is_queued_as_a_sample_and_registers_nothing(self) -> None:
@@ -615,6 +624,77 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.sources(), [])
         self.assertEqual(self.telegram.calls_named("sendMessage"), [])
         self.assertEqual(await self.queued(), [])
+
+    async def test_edited_forward_is_ignored(self) -> None:
+        """user: Given an edited private forward, When it arrives, Then nothing is queued or acknowledged."""
+        update = dm_sample_update()
+        message = update.pop("message")
+        assert isinstance(message, dict)
+        update["edited_message"] = message
+        response = await self.dispatch(update)
+        self.assertEqual((response.status, response.body), (200, "ignored"))
+        self.assertEqual(await self.queued(), [])
+        self.assertEqual(self.telegram.calls, [])
+
+    async def test_submission_is_ignored_without_a_review_secret(self) -> None:
+        """user: Given no review secret, When a sample is forwarded, Then nothing is queued or acknowledged."""
+        moderator = Moderator(
+            Config("123:token", "secret", frozenset({99}), None), self.telegram, self.store, "test_bot", ()
+        )
+        response = await moderator.process("application/json", json.dumps(dm_sample_update()).encode())
+        self.assertEqual((response.status, response.body), (200, "ignored"))
+        self.assertEqual(await self.queued(), [])
+        self.assertEqual(self.telegram.calls, [])
+
+    async def test_chat_origin_keeps_the_sending_chat(self) -> None:
+        """user: Given a forward from a chat, When it is queued, Then the sending chat and title describe the sender."""
+        origin: dict[str, object] = {
+            "type": "chat",
+            "date": NOW,
+            "sender_chat": {"id": -100777, "type": "channel", "title": "Promo Channel"},
+        }
+        response = await self.dispatch(dm_sample_update(origin=origin))
+        self.assertEqual(response.status, 200)
+        row = (await self.queued())[0]
+        self.assertIsNone(row.target_sender_id)
+        payload = json.loads(row.payload_json)
+        self.assertEqual(payload["target"]["sender_chat_id"], -100777)
+        self.assertEqual(payload["target"]["state"]["nickname"], "Promo Channel")
+
+    async def test_channel_origin_keeps_the_sending_channel(self) -> None:
+        """user: Given a forward from a channel, When it is queued, Then the channel and title describe the sender."""
+        origin: dict[str, object] = {
+            "type": "channel",
+            "date": NOW,
+            "chat": {"id": -100888, "type": "channel", "title": "Promo Channel"},
+        }
+        response = await self.dispatch(dm_sample_update(origin=origin))
+        self.assertEqual(response.status, 200)
+        payload = json.loads((await self.queued())[0].payload_json)
+        self.assertEqual(payload["target"]["sender_chat_id"], -100888)
+        self.assertEqual(payload["target"]["state"]["nickname"], "Promo Channel")
+
+    async def test_unsupported_origin_is_ignored(self) -> None:
+        """user: Given an origin this Worker does not support, When it arrives, Then nothing is queued."""
+        response = await self.dispatch(dm_sample_update(origin={"type": "topic", "date": NOW}))
+        self.assertEqual((response.status, response.body), (200, "ignored"))
+        self.assertEqual(await self.queued(), [])
+
+    async def test_sticker_sample_registers_nothing_when_resolved(self) -> None:
+        """user: Given a forwarded sticker, When the verdict is spam, Then no sticker is registered."""
+        update = dm_sample_update()
+        message = update["message"]
+        assert isinstance(message, dict)
+        del message["text"]
+        message["sticker"] = {"emoji": "🎯", "set_name": "PromoPack", "file_unique_id": "AgAD"}
+        await self.dispatch(update)
+        payload = json.loads((await self.queued())[0].payload_json)
+        self.assertIsNone(payload["sticker"])
+        self.telegram.calls.clear()
+        response = await self.moderator.resolve_review(600, "spam")
+        self.assertEqual((response.status, response.body), (200, "review resolved; sample_recorded"))
+        self.assertEqual(self.telegram.calls, [])
+        self.assertEqual(await self.sticker_sets(), [])
 
 
 class ReviewStickerImageTests(unittest.IsolatedAsyncioTestCase):

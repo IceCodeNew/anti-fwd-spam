@@ -4,7 +4,7 @@ This is the bot's stable behavior contract. It describes what Telegram users and
 
 ## Scope and authorization
 
-The Worker accepts authenticated Telegram `message` and `edited_message` updates at `POST /webhook`. Invalid content is rejected without moderation. Private messages are ignored except for supported commands.
+The Worker accepts authenticated Telegram `message` and `edited_message` updates at `POST /webhook`. Invalid content is rejected without moderation. Private messages are ignored except for supported commands. A forwarded message is never a command, in any chat type: Telegram keeps the original entities on a forward, so forwarded text carries no command authority for the account that forwarded it.
 
 A reporting identity is either a configured user ID or a configured sender-chat ID. The Worker evaluates a sender-chat identity on its own; a compatibility `from` field cannot authorize it. An ordinary user must be a genuine non-bot sender whose ID is configured. Authorization is checked again on redelivery and retry.
 

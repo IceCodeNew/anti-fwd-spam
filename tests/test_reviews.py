@@ -583,6 +583,39 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await self.queued()), 1)
         self.assertEqual(len(self.telegram.calls_named("sendMessage")), 1)
 
+    async def sources(self) -> list[SimpleNamespace]:
+        rows = await self.database.prepare("SELECT * FROM blacklisted_sources").all()
+        return rows.results
+
+    async def test_forwarded_command_is_queued_as_a_sample_and_registers_nothing(self) -> None:
+        """user: Given a private forward beginning with /bs, When it arrives, Then it is a sample, not a command."""
+        response = await self.dispatch(
+            dm_sample_update(
+                text="/bs @victim",
+                entities=[{"type": "bot_command", "offset": 0, "length": 3}],
+            )
+        )
+        self.assertEqual((response.status, response.body), (200, "sample recorded"))
+        rows = await self.queued()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(json.loads(rows[0].payload_json)["kind"], "dm_sample")
+        self.assertEqual(await self.sources(), [])
+        self.assertEqual(len(self.telegram.calls_named("sendMessage")), 1)
+
+    async def test_forwarded_command_in_a_group_registers_nothing(self) -> None:
+        """user: Given a group forward beginning with /bs, When it arrives, Then no source is registered."""
+        response = await self.dispatch(
+            dm_sample_update(
+                chat={"id": -100123, "type": "supergroup"},
+                text="/bs @victim",
+                entities=[{"type": "bot_command", "offset": 0, "length": 3}],
+            )
+        )
+        self.assertEqual(response.status, 200)
+        self.assertEqual(await self.sources(), [])
+        self.assertEqual(self.telegram.calls_named("sendMessage"), [])
+        self.assertEqual(await self.queued(), [])
+
 
 class ReviewStickerImageTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:

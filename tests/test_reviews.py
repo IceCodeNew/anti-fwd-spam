@@ -219,6 +219,30 @@ def source_command_update(
     }
 
 
+def dm_sample_update(
+    update_id: int = 600,
+    submitter: int = 99,
+    origin: dict[str, object] | None = None,
+    **message_fields: object,
+) -> dict[str, object]:
+    message: dict[str, object] = {
+        "message_id": 120,
+        "date": NOW,
+        "chat": {"id": submitter, "type": "private"},
+        "from": {"id": submitter, "is_bot": False, "first_name": "Reporter"},
+        "text": TARGET_TEXT,
+        "forward_origin": origin
+        if origin is not None
+        else {
+            "type": "user",
+            "date": NOW,
+            "sender_user": {"id": 33, "is_bot": False, "first_name": "Spammer"},
+        },
+    }
+    message.update(message_fields)
+    return {"update_id": update_id, "message": message}
+
+
 class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.clock = patch("time.time", return_value=NOW)
@@ -469,6 +493,95 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.store.pending_reviews(BOT_ID, NOW, 10), [])
         await self.store.expire(NOW)
         self.assertEqual(await self.queued(), [])
+
+
+class DmSampleTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self) -> None:
+        self.clock = patch("time.time", return_value=NOW)
+        self.clock.start()
+        self.addCleanup(self.clock.stop)
+        self.database = Database()
+        self.addCleanup(self.database.connection.close)
+        self.store = ReportStore(self.database)
+        self.telegram = Telegram()
+        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", ())
+
+    async def dispatch(self, update: dict[str, object]) -> AppResponse:
+        response = await self.moderator.process("application/json", json.dumps(update).encode())
+        if self.moderator.background is not None:
+            await self.moderator.background
+        return response
+
+    async def queued(self) -> list[SimpleNamespace]:
+        rows = await self.database.prepare("SELECT * FROM pending_reviews").all()
+        return rows.results
+
+    async def test_listed_reporter_forward_is_queued_as_sample(self) -> None:
+        """user: Given a listed reporter's private forward, When it arrives, Then a dm_sample review is queued."""
+        response = await self.dispatch(dm_sample_update())
+        self.assertEqual((response.status, response.body), (200, "sample recorded"))
+        rows = await self.queued()
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual((row.chat_id, row.target_message_id, row.target_sender_id, row.reporter_id), (99, 120, 33, 99))
+        payload = json.loads(row.payload_json)
+        self.assertEqual(payload["kind"], "dm_sample")
+        self.assertEqual(payload["target"]["state"]["nickname"], "Spammer")
+        self.assertEqual(payload["target"]["state"]["message"]["text"], TARGET_TEXT)
+        acknowledgements = self.telegram.calls_named("sendMessage")
+        self.assertEqual(len(acknowledgements), 1)
+        self.assertEqual(acknowledgements[0]["chat_id"], 99)
+
+    async def test_unlisted_forward_is_ignored(self) -> None:
+        """user: Given an unlisted account's private forward, When it arrives, Then nothing is queued."""
+        response = await self.dispatch(dm_sample_update(submitter=42))
+        self.assertEqual((response.status, response.body), (200, "ignored"))
+        self.assertEqual(await self.queued(), [])
+        self.assertEqual(self.telegram.calls, [])
+
+    async def test_private_message_without_forward_is_ignored(self) -> None:
+        """user: Given a listed reporter's plain private message, When it arrives, Then nothing is queued."""
+        update = dm_sample_update()
+        message = update["message"]
+        assert isinstance(message, dict)
+        del message["forward_origin"]
+        response = await self.dispatch(update)
+        self.assertEqual((response.status, response.body), (200, "ignored"))
+        self.assertEqual(await self.queued(), [])
+
+    async def test_hidden_origin_keeps_only_the_visible_name(self) -> None:
+        """user: Given a hidden-origin forward, When it is queued, Then only the visible name describes the sender."""
+        origin: dict[str, object] = {"type": "hidden_user", "date": NOW, "sender_user_name": "Hidden Spammer"}
+        response = await self.dispatch(dm_sample_update(origin=origin))
+        self.assertEqual(response.status, 200)
+        rows = await self.queued()
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0].target_sender_id)
+        payload = json.loads(rows[0].payload_json)
+        self.assertEqual(payload["target"]["state"]["nickname"], "Hidden Spammer")
+
+    async def test_resolve_spam_records_the_sample_without_moderation(self) -> None:
+        """user: Given a queued sample, When the verdict is spam, Then it is recorded and nobody is moderated."""
+        await self.dispatch(dm_sample_update())
+        self.telegram.calls.clear()
+        response = await self.moderator.resolve_review(600, "spam")
+        self.assertEqual((response.status, response.body), (200, "review resolved; sample_recorded"))
+        self.assertEqual(self.telegram.calls, [])
+        rows = await self.queued()
+        self.assertEqual(rows[0].outcome, "sample_recorded")
+
+    async def test_resolve_not_spam_keeps_the_sample(self) -> None:
+        """user: Given a queued sample, When the verdict is not_spam, Then it closes as kept."""
+        await self.dispatch(dm_sample_update())
+        response = await self.moderator.resolve_review(600, "not_spam")
+        self.assertEqual((response.status, response.body), (200, "review resolved; kept"))
+
+    async def test_redelivery_does_not_duplicate_the_sample(self) -> None:
+        """user: Given the same forward delivered twice, When both arrive, Then one sample is queued."""
+        await self.dispatch(dm_sample_update())
+        await self.dispatch(dm_sample_update())
+        self.assertEqual(len(await self.queued()), 1)
+        self.assertEqual(len(self.telegram.calls_named("sendMessage")), 1)
 
 
 class ReviewStickerImageTests(unittest.IsolatedAsyncioTestCase):

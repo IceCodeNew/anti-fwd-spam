@@ -2104,5 +2104,45 @@
       "kind": "synthetic boundary control",
       "notes": "The current text supplies only the recruitment contact for an external recruitment quote, completing the funnel."
     }
+  },
+  {
+    "name": "doxxing-lure-photo-posted",
+    "category": "doxxing-lure",
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "你的照片怎么被人发在这上面了 https://example.com/cguzsi"},
+    "source": {
+      "date": "2026-12-17",
+      "kind": "review sample transcription",
+      "notes": "Privacy-scare lure claiming the reader's photo was posted elsewhere, with only a link to view it. Sender, group and link identifiers removed."
+    }
+  },
+  {
+    "name": "doxxing-lure-doxxed-posted",
+    "category": "doxxing-lure",
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "你怎么被人开户发上去了 https://example.com/lyzvg"},
+    "source": {
+      "date": "2026-12-17",
+      "kind": "review sample transcription",
+      "notes": "Privacy-scare lure claiming the reader was doxxed and posted elsewhere, with only a link to view it. Sender, group and link identifiers removed."
+    }
+  },
+  {
+    "name": "privacy-discussion-no-link",
+    "category": "doxxing-lure",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "text": "最近好多人被开户，照片和个人信息都被发到网上了，大家注意保护隐私"}
+  },
+  {
+    "name": "doxxing-scam-warning",
+    "category": "doxxing-lure",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "text": "有人发「你的照片被人发在这上面了」加链接的都是诈骗，千万别点"}
+  },
+  {
+    "name": "own-photo-share-link",
+    "category": "doxxing-lure",
+    "spam": false,
+    "message": {"from": {"first_name": "Member"}, "text": "我把上次拍的照片发在这上面了 https://example.com/album"}
   }
 ]

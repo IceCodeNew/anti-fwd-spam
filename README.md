@@ -40,6 +40,7 @@ The copy-pasteable setup is in [Deployment setup](docs/setup.md). Start with a t
 ## Everyday use
 
 - **Report spam:** reply to the target message and mention the moderation bot from a trusted reporting identity.
+- **Submit a sample:** with `REVIEW_SECRET` configured, a trusted reporting identity forwards a spam message to the bot in a private chat. The bot acknowledges it and queues it for review; a sample never bans, deletes or registers anything. Edited submissions and forwards from unlisted accounts are ignored, and a forwarded message is never treated as a `/bs` or `/allow` command. See [Operations](docs/operations.md#external-review-of-unlisted-reports).
 - **Review unlisted reports:** with `REVIEW_SECRET` configured, an external reviewer fetches queued unlisted reports over HTTPS and records a verdict. You can give the secret to an AI agent service such as Muse, or another automation, to work the queue on a schedule. The same secret also exposes acted listed reports as read-only samples for rule learning. The secret cannot send messages or ban accounts directly, and the bot token never reaches the reviewer. See [Operations](docs/operations.md#external-review-of-unlisted-reports).
 - **Register a source:** send `/bs @source_bot` from a trusted identity. Only authorized `/bs` commands add sources to the global blacklist, which also covers direct and guest bot messages.
 - **Block and report a bot source:** reply with bare `/bs` to a direct bot message. On an inline message, the same command handles both the sender and the source.

@@ -14,7 +14,15 @@ if TYPE_CHECKING:
 
 
 def command_argument(message: dict[str, object], bot_username: str, command: str) -> str | None:
-    """Recognize a leading Telegram command addressed to this bot."""
+    """Recognize a leading Telegram command addressed to this bot.
+
+    A forwarded message never carries command authority. Telegram keeps the
+    original entities on a forward, so forwarded text can begin with a command
+    token its sender never typed; executing it would let the original author
+    act with the forwarder's authority.
+    """
+    if message.get("forward_origin") is not None:
+        return None
     text, entities = message.get("text"), message.get("entities")
     if not isinstance(text, str) or not isinstance(entities, list):
         return None

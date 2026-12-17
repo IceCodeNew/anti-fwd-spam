@@ -22,6 +22,7 @@ from .model import (
     sticker_image,
 )
 from .policy import (
+    forwarded_sample_target,
     matches_spam_pattern,
     only_mentions_bot,
     parse_update,
@@ -127,17 +128,24 @@ def reporter_id(update: TelegramUpdate) -> int | None:
     return user_id(update.message, include_bots=True)
 
 
-def _review_payload(
+def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, including its kind.
     update: TelegramUpdate,
     target_info: BanTarget,
     target: dict[str, object],
     *,
     source_id: int | None,
     sticker: tuple[str, bool] | None,
+    kind: str = "report",
 ) -> dict[str, object]:
-    """Shape one reported message into the bounded payload stored for external review."""
+    """Shape one reported message into the bounded payload stored for external review.
+
+    ``kind`` is written on every row so a consumer never has to treat a missing
+    key as the moderation-carrying default.
+    """
     sender_chat = target.get("sender_chat")
+    sender_chat_id = sender_chat.get("id") if isinstance(sender_chat, dict) else None
     return {
+        "kind": kind,
         "reporter_id": reporter_id(update),
         "source_id": source_id,
         "sticker": {"identity": sticker[0], "whole_set": sticker[1]} if sticker is not None else None,
@@ -145,7 +153,7 @@ def _review_payload(
             "chat_id": update.chat_id,
             "message_id": target_info.message_id,
             "sender_id": target_info.user_id,
-            "sender_chat_id": sender_chat.get("id") if isinstance(sender_chat, dict) else None,
+            "sender_chat_id": sender_chat_id if type(sender_chat_id) is int else None,
             "state": model_input(target),
         },
     }
@@ -211,6 +219,13 @@ class Moderator:
                 self.allow_command,
             ),
         )
+        self.dm_plugins = (
+            ReportingPlugin(
+                "dm_sample",
+                lambda update: update.chat_type == "private" and isinstance(update.message.get("forward_origin"), dict),
+                self.record_dm_sample,
+            ),
+        )
         self.reply_plugins = (
             ReportingPlugin(
                 "report",
@@ -245,9 +260,9 @@ class Moderator:
         return response if response is not None else await self.process_update(update)
 
     async def process_update(self, update: TelegramUpdate) -> AppResponse:
-        """Route a group message through account, source, report and content policies."""
+        """Route a group message through its policies, or a private message to sample submission."""
         if not update.in_group:
-            return AppResponse(200, "ignored")
+            return await self._process_private(update) if update.chat_type == "private" else AppResponse(200, "ignored")
         try:
             if "new_chat_members" in update.message:
                 return await self.check_join(update)
@@ -263,6 +278,11 @@ class Moderator:
         if sources:
             return await self.moderate_sources(update, sources, account_response)
         return account_response if account_response is not None else await self.moderate_unmatched(update)
+
+    async def _process_private(self, update: TelegramUpdate) -> AppResponse:
+        """Route a private message to sample submission; ignore everything else."""
+        response = await self.reporting.dispatch(self.dm_plugins, update)
+        return response if response is not None else AppResponse(200, "ignored")
 
     async def moderate_unmatched(self, update: TelegramUpdate) -> AppResponse:
         """Index a message without blacklist matches, then handle a report or check its content."""
@@ -505,6 +525,55 @@ class Moderator:
         )
         return AppResponse(200, "report recorded")
 
+    async def record_dm_sample(self, update: TelegramUpdate) -> AppResponse:
+        """Queue a listed reporter's privately forwarded message as a review sample.
+
+        A sample carries no moderation power: it never bans, deletes or
+        registers anything, wherever the forwarded message came from. It
+        exists so a trusted reporter can hand the reviewer spam seen in
+        groups the bot does not moderate, with the origin sender's bounded
+        model input enriched exactly like a queued report's. Resolving it
+        only records the verdict.
+
+        An edited submission is ignored, because an edit re-authors the
+        forwarded text under the original sender's identity. Without a
+        configured review secret no reviewer can reach the queue, so nothing
+        is stored and no acknowledgement is sent.
+        """
+        rebuilt = forwarded_sample_target(update.message)
+        if update.edited or update.update_id is None or rebuilt is None or self.config.review_secret is None:
+            return AppResponse(200, "ignored")
+        target, sender_id = rebuilt
+        target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
+        payload = _review_payload(update, target_info, target, source_id=None, sticker=None, kind="dm_sample")
+        now = int(time.time())
+        queued = await self.store.enqueue_review(
+            self.actions.bot_id,
+            PendingReview(
+                update_id=update.update_id,
+                chat_id=update.chat_id,
+                target_message_id=update.message_id,
+                target_sender_id=sender_id,
+                reporter_id=reporter_id(update),
+                payload_json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+                created_at=now,
+            ),
+        )
+        self.background = self._enrich_review(update.update_id, target_info, target, payload) if queued else None
+        if queued:
+            with contextlib.suppress(TelegramError):
+                await call_method(
+                    self.fetcher,
+                    self.config.bot_token,
+                    "sendMessage",
+                    {
+                        "chat_id": update.chat_id,
+                        "text": "样本已记录\uff0c等待审查。",
+                        "reply_parameters": {"message_id": update.message_id, "allow_sending_without_reply": True},
+                    },
+                )
+        return AppResponse(200, "sample recorded")
+
     async def _enrich_review(
         self, update_id: int, target_info: BanTarget, target: dict[str, object], payload: dict[str, object]
     ) -> None:
@@ -585,7 +654,9 @@ class Moderator:
         Being reported is itself strong evidence; the verdict exists to keep
         unlisted identities from abusing that power. A spam verdict replays the
         stored report through the same action a listed reporter's successful
-        report performs. A not-spam verdict simply closes the review.
+        report performs. A not-spam verdict simply closes the review. A
+        privately submitted sample (payload kind ``dm_sample``) only records
+        the verdict; it never moderates anyone.
         """
         if verdict not in {"spam", "not_spam"}:
             return AppResponse(400, "invalid verdict")
@@ -595,7 +666,15 @@ class Moderator:
                 return AppResponse(404, "review not found")
             if review.resolved_at is not None:
                 return AppResponse(200, "review already resolved")
-            if verdict == "not_spam":
+            try:
+                payload = json.loads(review.payload_json)
+            except json.JSONDecodeError:
+                payload = {}
+            # Every payload this Worker writes carries an explicit kind; a row
+            # without one was queued before that and is a report.
+            if isinstance(payload, dict) and payload.get("kind") == "dm_sample":
+                outcome = "sample_recorded" if verdict == "spam" else "kept"
+            elif verdict == "not_spam":
                 outcome = "kept"
             else:
                 response = await self._replay_reviewed_report(review)

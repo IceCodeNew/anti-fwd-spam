@@ -232,6 +232,45 @@ def _message_sources(message: dict[str, object]) -> frozenset[int]:
     return frozenset(sources)
 
 
+def forwarded_sample_target(message: dict[str, object]) -> tuple[dict[str, object], int | None] | None:
+    """Rebuild a forwarded message as its origin sender's message for review.
+
+    The submitter's own identity is dropped so the stored state describes the
+    original sender. A forward judged live in a group is attributed to the
+    forwarding account instead, because classification reads only ``from``
+    and never ``forward_origin``. A hidden origin keeps only its visible
+    name; a chat or channel origin keeps the sending chat and its title.
+    Returns None for an origin this Worker does not support.
+    """
+    origin = message.get("forward_origin")
+    if not isinstance(origin, dict):
+        return None
+    origin_type = origin.get("type")
+    if not isinstance(origin_type, str) or origin_type not in SUPPORTED_FORWARD_ORIGINS:
+        return None
+    target = {
+        key: value
+        for key, value in message.items()
+        if key not in {"forward_origin", "reply_to_message", "external_reply", "quote", "sender_chat"}
+    }
+    if origin_type == "user" and isinstance(origin.get("sender_user"), dict):
+        sender = origin["sender_user"]
+        target["from"] = sender
+        identifier = sender.get("id")
+        return target, identifier if type(identifier) is int else None
+    if origin_type == "hidden_user":
+        name = origin.get("sender_user_name")
+        target["from"] = {"first_name": name if isinstance(name, str) else ""}
+        return target, None
+    sending_chat = origin.get("sender_chat") if origin_type == "chat" else origin.get("chat")
+    if isinstance(sending_chat, dict):
+        title = sending_chat.get("title")
+        target["from"] = {"first_name": title if isinstance(title, str) else ""}
+        target["sender_chat"] = sending_chat
+        return target, None
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class TelegramUpdate:
     """A validated message update with its raw JSON and explicit bot provenance."""

@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
-from .actions import Actions
-from .constants import MAX_PROFILE_TEXT, MODEL_TIMEOUT_SECONDS, SPAM_THRESHOLD
+from .actions import Actions, user_id
+from .constants import ESTABLISHED_SPAM_THRESHOLD, MAX_PROFILE_TEXT, MODEL_TIMEOUT_SECONDS, SPAM_THRESHOLD
 from .evidence import MESSAGE_WINDOW_SECONDS, RETENTION_SECONDS, storage_errors
 from .model import (
     ModelRetryError,
@@ -350,7 +350,9 @@ class ModelTasks:
                 await self.finish(task, "done", max(now, int(time.time())))
                 return
             state = payload["state"]
-            spam = await self._profile_match(payload, fetcher, token, can_act=can_act)
+            profile_match = await self._profile_match(payload, fetcher, token, can_act=can_act)
+            established = profile_match is True and await self._established_sender(payload, task.chat_id)
+            spam = profile_match and not established
             if spam is False and models and await can_act():
                 model = models[(task.attempts - 1) % len(models)]
                 file_id = None if joining else payload.get("sticker_file_id")
@@ -366,7 +368,15 @@ class ModelTasks:
                     retry = (error.retryable or task.attempts < len(models)) and await can_act()
                     await self.finish(task, "classify" if retry else "done", max(now, int(time.time())), retry=retry)
                     return
-                spam = probability is not None and probability >= SPAM_THRESHOLD
+                # Only scores between the thresholds can require a new membership lookup.
+                spam = probability is not None and (
+                    probability >= ESTABLISHED_SPAM_THRESHOLD
+                    or (
+                        probability >= SPAM_THRESHOLD
+                        and not established
+                        and not await self._established_sender(payload, task.chat_id)
+                    )
+                )
             now = max(now, int(time.time()))
             phase = "delete" if spam and await can_act() else "done"
             if not await self.finish(task, phase, now, action=action) or phase == "done":
@@ -424,15 +434,14 @@ class ModelTasks:
         biography = state.get("bio")
         if payload.get("joining") is True and isinstance(biography, str):
             state["bio"] = biography[:MAX_PROFILE_TEXT]
-        profile_match = deferred_regex_match(state)
-        if not profile_match or payload.get("joining") is True:
-            return profile_match
-        established = (
-            identifier is not None
-            and isinstance(target, dict)
-            and await self.store.is_established(self.bot_id, target["chat"]["id"], identifier)
-        )
-        return not established
+        return deferred_regex_match(state)
+
+    async def _established_sender(self, payload: dict[str, object], chat_id: int) -> bool:
+        target = payload.get("target")
+        if payload.get("joining") is True or not isinstance(target, dict):
+            return False
+        identifier = user_id(target)
+        return identifier is not None and await self.store.is_established(self.bot_id, chat_id, identifier)
 
     async def _owns(self, task: Task, now: int) -> bool:
         with storage_errors():

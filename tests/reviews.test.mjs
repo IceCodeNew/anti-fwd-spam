@@ -103,6 +103,7 @@ test('user: Given a review secret, When an unlisted member reports spam, Then a 
   assert.equal(reviews[0].update_id, 800);
   assert.equal(reviews[0].target_message_id, 81);
   assert.equal(reviews[0].payload.target.state.message.text, 'An offer the filters missed');
+  assert.equal(reviews[0].payload.spam_threshold, 0.9);
 
   const resolved = await resolve(800, 'spam');
   assert.equal(resolved.status, 200);
@@ -130,6 +131,7 @@ test('user: Given a queued report, When the verdict is not spam, Then the messag
 test('user: Given a listed reporter reports spam, When it is acted on, Then it is exposed as a sample', async () => {
   await setBindings({ REVIEW_SECRET: reviewSecret });
   assert.equal((await samples({ 'x-review-secret': 'wrong' })).status, 401);
+  await database.prepare('INSERT INTO member_activity VALUES (123,-10012,33,10)').run();
   const update = listedReport();
   telegram.send(update.message.reply_to_message);
   telegram.send(update.message);
@@ -147,6 +149,22 @@ test('user: Given a listed reporter reports spam, When it is acted on, Then it i
   assert.equal(rows[0].update_id, 802);
   assert.equal(rows[0].outcome, 'banned');
   assert.equal(rows[0].payload.target.state.message.text, 'An offer the filters missed');
+  assert.equal(rows[0].payload.spam_threshold, 0.95);
+});
+
+test('user: pending reports retain the reported sender’s threshold when their history changes', async () => {
+  await setBindings({ REVIEW_SECRET: reviewSecret });
+  await database.prepare('INSERT INTO member_activity VALUES (123,-10012,33,9), (123,-10012,42,10), (123,-10013,33,10)').run();
+  const first = unlistedReport();
+  assert.equal((await dispatch(first)).status, 200);
+  await database.prepare('UPDATE member_activity SET matured_count = 10 WHERE user_id = 33 AND chat_id = -10012').run();
+  assert.equal((await dispatch(first)).status, 200);
+  const next = unlistedReport(801);
+  next.message.message_id = 96;
+  next.message.reply_to_message = message(82, 33);
+  assert.equal((await dispatch(next)).status, 200);
+  const { reviews } = await (await pending()).json();
+  assert.deepEqual(reviews.map(row => [row.update_id, row.payload.spam_threshold]), [[800, 0.90], [801, 0.95]]);
 });
 
 test('user: Given more samples than fit on one page, When a reviewer advances past a sample ID, Then later samples are returned without repeats', async () => {

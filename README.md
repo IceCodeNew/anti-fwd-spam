@@ -49,7 +49,7 @@ The copy-pasteable setup is in [Deployment setup](docs/setup.md). Start with a t
 
 Reporting identity, administrator protection, source attribution, sticker handling, and false-positive recovery are defined by [the behavior contract](docs/behavior.md).
 
-Local text and profile regexes act before model classification until a member has ten qualifying observed messages. Those messages must have naturally aged out of the history index. Established members use model classification instead of direct regex punishment. This low-history policy is stricter, including replies and quotes: a matched message can be removed even when it is an example or a warning. Reporting and administrator protections remain in place. See [the behavior contract](docs/behavior.md#member-maturity) for counting and retention boundaries.
+Local text and profile regexes act before model classification until a member has ten qualifying observed messages. Those messages must have naturally aged out of the history index. For established members, regex matches alone do not trigger moderation. The model must score their message at least 0.95 for a spam decision. Other messages use 0.90. This low-history policy is stricter, including replies and quotes: a matched message can be removed even when it is an example or a warning. Reporting and administrator protections remain in place. See [the behavior contract](docs/behavior.md#member-maturity) for counting and retention boundaries.
 
 ## Optional model classification
 

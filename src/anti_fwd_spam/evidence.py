@@ -590,16 +590,16 @@ class ReportStore:
             )
         return [_pending_review(row) for row in rows.results]
 
-    async def review(self, bot_id: int, update_id: int) -> PendingReview | None:
-        """Read one queued review, including its resolution state, by its report update ID."""
+    async def review(self, bot_id: int, update_id: int, now: int) -> PendingReview | None:
+        """Expired reviews must be inaccessible even when scheduled cleanup falls behind."""
         with storage_errors():
             row = await (
                 self.database.prepare(
                     "SELECT update_id, chat_id, target_message_id, target_sender_id, reporter_id, "
                     "payload_json, created_at, resolved_at, outcome FROM pending_reviews "
-                    "WHERE bot_id = ? AND update_id = ?",
+                    "WHERE bot_id = ? AND update_id = ? AND expires_at > ?",
                 )
-                .bind(bot_id, update_id)
+                .bind(bot_id, update_id, now)
                 .first()
             )
         return _pending_review(row) if row is not None else None

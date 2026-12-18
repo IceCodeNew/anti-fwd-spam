@@ -522,6 +522,18 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         row = (await self.queued())[0]
         self.assertEqual(row.payload_json, "")
 
+    async def test_expired_report_cannot_be_replayed_before_cleanup(self) -> None:
+        """user: A reviewer cannot act on expired evidence while the cleanup job is pending."""
+        await self.dispatch(report_update())
+        with patch("time.time", return_value=NOW + RETENTION_SECONDS):
+            self.assertEqual(await self.moderator.list_pending_reviews(10), [])
+            response = await self.moderator.resolve_review(500, "spam")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(response.body, "review not found")
+        self.assertIsNone((await self.queued())[0].resolved_at)
+        self.assertEqual(self.telegram.calls_named("banChatMember"), [])
+        self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
+
     async def test_expired_reviews_leave_the_queue(self) -> None:
         """user: Given a review past its retention, When expiry runs, Then it no longer awaits a verdict."""
         await self.store.enqueue_review(

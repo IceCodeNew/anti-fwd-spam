@@ -514,10 +514,11 @@ class Moderator:
         if target_info.user_id is not None and target_info.user_id == reporter_id(update):
             return AppResponse(200, "report ignored")
         key = (self.actions.bot_id, update.update_id)
-        if await self.store.review(*key) is not None:
+        now = int(time.time())
+        if await self.store.review(*key, now) is not None:
             self.background = None
             return AppResponse(200, "report recorded")
-        evidence = await self.store.save(key, update.raw_json, int(time.time()), 0)
+        evidence = await self.store.save(key, update.raw_json, now, 0)
         threshold = await self._review_threshold(update.chat_id, target)
         payload = _review_payload(
             update, target_info, target, source_id=source_id, sticker=sticker, spam_threshold=threshold
@@ -688,7 +689,7 @@ class Moderator:
         if verdict not in {"spam", "not_spam"}:
             return AppResponse(400, "invalid verdict")
         try:
-            review = await self.store.review(self.actions.bot_id, update_id)
+            review = await self.store.review(self.actions.bot_id, update_id, int(time.time()))
             if review is None:
                 return AppResponse(404, "review not found")
             if review.resolved_at is not None:

@@ -11,7 +11,13 @@ from http import HTTPStatus
 from typing import TYPE_CHECKING
 
 from .actions import ADMIN_STATUSES, Actions, AppResponse, BanTarget, user_id
-from .constants import MAX_TELEGRAM_ID, MODEL_CONTENT_FIELDS, MODEL_TIMEOUT_SECONDS
+from .constants import (
+    ESTABLISHED_SPAM_THRESHOLD,
+    MAX_TELEGRAM_ID,
+    MODEL_CONTENT_FIELDS,
+    MODEL_TIMEOUT_SECONDS,
+    SPAM_THRESHOLD,
+)
 from .evidence import MESSAGE_WINDOW_SECONDS, EvidenceError, PendingReview, ReportStore
 from .model import (
     ModelRetryError,
@@ -146,6 +152,7 @@ def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, includin
     *,
     source_id: int | None,
     sticker: tuple[str, bool] | None,
+    spam_threshold: float,
     kind: str = "report",
 ) -> dict[str, object]:
     """Shape one reported message into the bounded payload stored for external review.
@@ -157,6 +164,7 @@ def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, includin
     sender_chat_id = sender_chat.get("id") if isinstance(sender_chat, dict) else None
     return {
         "kind": kind,
+        "spam_threshold": spam_threshold,
         "reporter_id": reporter_id(update),
         "source_id": source_id,
         "sticker": {"identity": sticker[0], "whole_set": sticker[1]} if sticker is not None else None,
@@ -176,6 +184,9 @@ def _review_item(review: PendingReview) -> dict[str, object]:
         payload = json.loads(review.payload_json)
     except json.JSONDecodeError:
         payload = {}
+    if isinstance(payload, dict) and payload:
+        # Reviews queued before per-sender thresholds used the default cutoff.
+        payload.setdefault("spam_threshold", SPAM_THRESHOLD)
     return {
         "update_id": review.update_id,
         "chat_id": review.chat_id,
@@ -564,8 +575,14 @@ class Moderator:
             return AppResponse(200, "report ignored")
         key = (self.actions.bot_id, update.update_id)
         now = int(time.time())
-        await self.store.save(key, update.raw_json, now, 0)
-        payload = _review_payload(update, target_info, target, source_id=source_id, sticker=sticker)
+        if await self.store.review(*key, now) is not None:
+            self.background = None
+            return AppResponse(200, "report recorded")
+        evidence = await self.store.save(key, update.raw_json, now, 0)
+        threshold = await self._review_threshold(update.chat_id, target)
+        payload = _review_payload(
+            update, target_info, target, source_id=source_id, sticker=sticker, spam_threshold=threshold
+        )
         queued = await self.store.enqueue_review(
             self.actions.bot_id,
             PendingReview(
@@ -575,7 +592,7 @@ class Moderator:
                 target_sender_id=target_info.user_id,
                 reporter_id=reporter_id(update),
                 payload_json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-                created_at=now,
+                created_at=evidence.received_at,
             ),
         )
         self.background = (
@@ -605,7 +622,9 @@ class Moderator:
             return AppResponse(200, "ignored")
         target, sender_id = rebuilt
         target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
-        payload = _review_payload(update, target_info, target, source_id=None, sticker=None, kind="dm_sample")
+        payload = _review_payload(
+            update, target_info, target, source_id=None, sticker=None, spam_threshold=SPAM_THRESHOLD, kind="dm_sample"
+        )
         now = int(time.time())
         queued = await self.store.enqueue_review(
             self.actions.bot_id,
@@ -662,6 +681,12 @@ class Moderator:
                 json.dumps(enriched, ensure_ascii=False, separators=(",", ":")),
             )
 
+    async def _review_threshold(self, chat_id: int, target: dict[str, object]) -> float:
+        identifier = user_id(target)
+        if identifier is not None and await self.store.is_established(self.actions.bot_id, chat_id, identifier):
+            return ESTABLISHED_SPAM_THRESHOLD
+        return SPAM_THRESHOLD
+
     async def list_pending_reviews(self, limit: int) -> list[dict[str, object]]:
         """Return queued unlisted reports with their bounded target payloads for an external reviewer."""
         reviews = await self.store.pending_reviews(self.actions.bot_id, int(time.time()), limit)
@@ -690,9 +715,12 @@ class Moderator:
         target = reply_target(update.message)
         if target_info is None or target_info.message_id is None or target is None:
             return
-        payload = _review_payload(update, target_info, target, source_id=source_id, sticker=None)
         now = int(time.time())
         with contextlib.suppress(EvidenceError):
+            threshold = await self._review_threshold(update.chat_id, target)
+            payload = _review_payload(
+                update, target_info, target, source_id=source_id, sticker=None, spam_threshold=threshold
+            )
             await self.store.record_review_sample(
                 self.actions.bot_id,
                 PendingReview(
@@ -721,7 +749,7 @@ class Moderator:
         if verdict not in {"spam", "not_spam"}:
             return AppResponse(400, "invalid verdict")
         try:
-            review = await self.store.review(self.actions.bot_id, update_id)
+            review = await self.store.review(self.actions.bot_id, update_id, int(time.time()))
             if review is None:
                 return AppResponse(404, "review not found")
             if review.resolved_at is not None:

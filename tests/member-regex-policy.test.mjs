@@ -65,6 +65,48 @@ for (const [reference, edited] of [['none', false], ['same_chat', false], ['exte
   }
 }
 
+for (const [matured, probability, kept] of [[9, 0.90, false], [10, 0.949, true], [10, 0.95, false]]) {
+  test(`user: a plain message with ${matured} matured observations and a score of ${probability} is ${kept ? 'kept' : 'removed'}`, async () => {
+    await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,?)').bind(matured).run();
+    model.probability = probability;
+    const current = message();
+    telegram.send(current);
+    assert.equal((await dispatch({ update_id: 1, message: current })).status, 200);
+    assert.equal(model.state.message.text, current.text);
+    assert.equal(telegram.has(81), kept);
+    assert.equal(telegram.canSend(22), kept);
+    assert.equal(telegram.canJoin(22), true);
+  });
+}
+
+test('user: an established member keeps a reply at 0.94 even when their biography matches a rule', async () => {
+  await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,10)').run();
+  model.profiles.set(22, { bio: campaign });
+  model.probability = 0.94;
+  const current = referenced(message(), 'same_chat');
+  telegram.send(current.reply_to_message);
+  telegram.send(current);
+  assert.equal((await dispatch({ update_id: 1, message: current })).status, 200);
+  assert.equal(model.state.bio, campaign);
+  assert.equal(model.state.context.reply.text, current.reply_to_message.text);
+  assert.equal(telegram.has(81), true);
+  assert.equal(telegram.has(80), true);
+  assert.equal(telegram.canSend(22), true);
+});
+
+test('user: a returning member with ten matured observations is still banned at a join score of 0.90', async () => {
+  await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,10)').run();
+  model.probability = 0.90;
+  const notice = { ...message(81, 11), new_chat_members: [message().from] };
+  delete notice.text;
+  telegram.send(notice);
+  assert.equal((await dispatch({ update_id: 1, message: notice })).status, 200);
+  assert.equal(model.state.nickname, notice.new_chat_members[0].first_name);
+  assert.equal(telegram.has(81), false);
+  assert.equal(telegram.canJoin(22), false);
+  assert.equal(telegram.canJoin(11), true);
+});
+
 test('user: an established member can still be moderated when Luna confirms an advertisement', async () => {
   await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,10)').run();
   model.probability = 0.96;
@@ -126,7 +168,7 @@ const modelOnlyMessages = [
 for (const [name, content] of modelOnlyMessages) {
   for (const mature of [false, true]) {
     for (const edited of [false, true]) {
-      for (const probability of [0, 0.90]) {
+      for (const [probability, kept] of [[0, true], [0.90, mature], [0.95, false]]) {
         test(`user: a ${name} without a local match follows score=${probability}, mature=${mature}, edited=${edited}`, async () => {
           if (mature) await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,10)').run();
           model.probability = probability;
@@ -140,8 +182,8 @@ for (const [name, content] of modelOnlyMessages) {
           assert.equal(model.state.message.text, current.text);
           assert.equal(model.state.message.caption, current.caption);
           if (content.reply_markup) assert.ok(model.state.message.reply_markup.includes(content.reply_markup.inline_keyboard[0][0].text));
-          assert.equal(telegram.has(81), probability === 0);
-          assert.equal(telegram.canSend(22), probability === 0);
+          assert.equal(telegram.has(81), kept);
+          assert.equal(telegram.canSend(22), kept);
           assert.equal(telegram.has(70), true);
           assert.equal(telegram.has(80), true);
           assert.equal(telegram.canSend(11), true);
@@ -249,7 +291,7 @@ for (const kind of ['reply', 'external']) {
     const current = resourceReference({ ...message(), text: '射了' }, kind);
     const reference = kind === 'reply' ? current.reply_to_message : current.quote;
     reference.text = '请举报' + sexualResource + '，不要传播。';
-    model.probability = 0;
+    model.probability = 0.94;
     telegram.send(current);
     assert.equal((await dispatch({ update_id: 1, message: current })).status, 200);
     assert.equal(telegram.has(81), true);
@@ -309,7 +351,7 @@ test('user: a bot sexual endorsement is deleted without muting its guest caller 
 
 for (const kind of ['reply', 'caption', 'external']) {
   for (const edited of [false, true]) {
-    for (const [text, probability] of [['射了', 0.90], ['射了？', 0], ['这是什么？', 0], ['举报了', 0]]) {
+    for (const [text, probability] of [['射了', 0.95], ['射了？', 0], ['这是什么？', 0], ['举报了', 0]]) {
       test("user: an established member's " + kind + ", edited=" + edited + " is decided by the model without bypassing reference protection: " + text, async () => {
         await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,10)').run();
         const current = resourceReference({ ...message(), text }, kind);
@@ -323,8 +365,8 @@ for (const kind of ['reply', 'caption', 'external']) {
         const referencedText = kind === 'external' ? context.quoted_text
           : kind === 'caption' ? context.reply.caption : context.reply.text;
         assert.equal(referencedText, sexualResource);
-        assert.equal(telegram.has(81), probability < 0.90);
-        assert.equal(telegram.canSend(22), probability < 0.90);
+        assert.equal(telegram.has(81), probability === 0);
+        assert.equal(telegram.canSend(22), probability === 0);
         assert.equal(telegram.canJoin(22), true);
         assert.equal(telegram.has(80), true);
         assert.equal(telegram.has(70), true);

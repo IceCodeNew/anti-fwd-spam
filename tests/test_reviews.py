@@ -283,6 +283,41 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         pending = await self.moderator.list_pending_reviews(10)
         self.assertEqual(len(pending), 1)
         self.assertEqual(pending[0]["update_id"], 500)
+        assert isinstance(pending[0]["payload"], dict)
+        self.assertEqual(pending[0]["payload"]["spam_threshold"], 0.90)
+
+    async def test_review_lists_default_threshold_for_stored_rows_without_one(self) -> None:
+        """user: Given a queued review without a stored threshold, When listed, Then it carries the default cutoff."""
+        await self.store.enqueue_review(
+            BOT_ID,
+            PendingReview(
+                update_id=701,
+                chat_id=-100,
+                target_message_id=81,
+                target_sender_id=33,
+                reporter_id=42,
+                payload_json='{"kind":"report","target":{"chat_id":-100}}',
+                created_at=NOW,
+            ),
+        )
+        (entry,) = await self.moderator.list_pending_reviews(10)
+        assert isinstance(entry["payload"], dict)
+        self.assertEqual(entry["payload"]["spam_threshold"], 0.90)
+
+    async def test_unavailable_history_delays_review_until_retry(self) -> None:
+        """user: A history lookup failure must not queue an established sender with a lower cutoff."""
+        await self.database.prepare("INSERT INTO member_activity VALUES (123, -100, 33, 10)").run()
+        await self.database.prepare("ALTER TABLE member_activity RENAME TO unavailable_activity").run()
+        self.assertEqual((await self.dispatch(source_command_update())).status, 503)
+        self.assertEqual(await self.moderator.list_pending_reviews(10), [])
+        await self.database.prepare("ALTER TABLE unavailable_activity RENAME TO member_activity").run()
+        with patch("time.time", return_value=NOW + 60):
+            self.assertEqual((await self.dispatch(source_command_update())).status, 200)
+        (entry,) = await self.moderator.list_pending_reviews(10)
+        assert isinstance(entry["payload"], dict)
+        self.assertEqual(entry["payload"]["spam_threshold"], 0.95)
+        with patch("time.time", return_value=NOW + RETENTION_SECONDS):
+            self.assertEqual(await self.moderator.list_pending_reviews(10), [])
 
     async def test_unlisted_bare_source_command_is_queued(self) -> None:
         """user: Given an unlisted bare /bs reply, When it is recorded, Then the same review queue receives it."""
@@ -292,9 +327,19 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0].update_id, 501)
 
     async def test_redelivery_does_not_duplicate_the_review(self) -> None:
-        """user: Given a redelivered unlisted report, When recorded twice, Then one review stays queued."""
-        await self.dispatch(report_update())
-        await self.dispatch(report_update())
+        """user: Redelivery keeps the original review even if member history becomes unavailable."""
+        await self.database.prepare("INSERT INTO member_activity VALUES (123, -100, 33, 10)").run()
+        self.assertEqual((await self.dispatch(report_update())).status, 200)
+        (original,) = await self.moderator.list_pending_reviews(10)
+        assert isinstance(original["payload"], dict)
+        self.assertEqual(original["payload"]["spam_threshold"], 0.95)
+        await self.database.prepare("ALTER TABLE member_activity RENAME TO unavailable_activity").run()
+        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", ())
+        self.assertEqual((await self.dispatch(report_update())).status, 200)
+        self.assertEqual(await self.moderator.list_pending_reviews(10), [original])
+        self.assertEqual((await self.moderator.resolve_review(500, "not_spam")).status, 200)
+        self.assertEqual((await self.dispatch(report_update())).status, 200)
+        self.assertEqual(await self.moderator.list_pending_reviews(10), [])
         self.assertEqual(len(await self.queued()), 1)
 
     async def test_listed_report_is_sampled_not_queued(self) -> None:
@@ -477,6 +522,18 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         row = (await self.queued())[0]
         self.assertEqual(row.payload_json, "")
 
+    async def test_expired_report_cannot_be_replayed_before_cleanup(self) -> None:
+        """user: A reviewer cannot act on expired evidence while the cleanup job is pending."""
+        await self.dispatch(report_update())
+        with patch("time.time", return_value=NOW + RETENTION_SECONDS):
+            self.assertEqual(await self.moderator.list_pending_reviews(10), [])
+            response = await self.moderator.resolve_review(500, "spam")
+        self.assertEqual(response.status, 404)
+        self.assertEqual(response.body, "review not found")
+        self.assertIsNone((await self.queued())[0].resolved_at)
+        self.assertEqual(self.telegram.calls_named("banChatMember"), [])
+        self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
+
     async def test_expired_reviews_leave_the_queue(self) -> None:
         """user: Given a review past its retention, When expiry runs, Then it no longer awaits a verdict."""
         await self.store.enqueue_review(
@@ -527,6 +584,7 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((row.chat_id, row.target_message_id, row.target_sender_id, row.reporter_id), (99, 120, 33, 99))
         payload = json.loads(row.payload_json)
         self.assertEqual(payload["kind"], "dm_sample")
+        self.assertEqual(payload["spam_threshold"], 0.90)
         self.assertEqual(payload["target"]["state"]["nickname"], "Spammer")
         self.assertEqual(payload["target"]["state"]["message"]["text"], TARGET_TEXT)
         acknowledgements = self.telegram.calls_named("sendMessage")

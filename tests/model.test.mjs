@@ -620,7 +620,7 @@ for (const entry of adultMenuCases) {
           assert.deepEqual(state.message.rich_message, entry.message.rich_message.blocks.map(block => block.text));
         }
         assert.equal(JSON.stringify(state).includes('synthetic-not-sent'), false);
-        return Response.json({ answers: [{ name: 'spam', type: 'predicate', probability: entry.spam ? 0.90 : 0 }] });
+        return Response.json({ answers: [{ name: 'spam', type: 'predicate', probability: entry.spam ? (mature ? 0.95 : 0.90) : 0 }] });
       };
       telegram.send(message(70));
       telegram.send(message(80, 11));

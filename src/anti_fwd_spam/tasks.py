@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from typing import TYPE_CHECKING
 
-from .actions import Actions
-from .constants import MAX_PROFILE_TEXT, MODEL_TIMEOUT_SECONDS, SPAM_THRESHOLD
+from .actions import Actions, user_id
+from .constants import ESTABLISHED_SPAM_THRESHOLD, MAX_PROFILE_TEXT, MODEL_TIMEOUT_SECONDS, SPAM_THRESHOLD
 from .evidence import MESSAGE_WINDOW_SECONDS, RETENTION_SECONDS, storage_errors
 from .model import (
     ModelRetryError,
@@ -228,6 +228,9 @@ class ModelTasks:
             row = (
                 await self.database.prepare(
                     "UPDATE model_tasks SET attempts = attempts + 1, generation = generation + 1, lease_until = ?, "
+                    # Legacy tasks used every prior claim to advance the provider rotation.
+                    "input_json = CASE WHEN phase = 'classify' THEN "
+                    "json_insert(input_json, '$.provider_failures', attempts) ELSE input_json END, "
                     "due_at = ? + CASE attempts WHEN 0 THEN ? WHEN 1 THEN ? ELSE ? END "
                     "WHERE rowid = (SELECT rowid FROM model_tasks WHERE bot_id = ? AND phase != 'done' "
                     "AND due_at <= ? AND lease_until <= ? AND stop_at > ? AND expires_at > ? "
@@ -275,13 +278,16 @@ class ModelTasks:
         with storage_errors():
             row = (
                 await self.database.prepare(
-                    "UPDATE model_tasks SET phase = ?, input_json = CASE WHEN ? THEN input_json ELSE ? END, "
+                    "UPDATE model_tasks SET phase = ?, input_json = CASE WHEN ? AND phase = 'classify' THEN "
+                    "json_set(input_json, '$.provider_failures', json_extract(input_json, '$.provider_failures') + 1) "
+                    "WHEN ? THEN input_json ELSE ? END, "
                     "attempts = CASE WHEN ? THEN attempts ELSE 0 END, due_at = ?, lease_until = 0 "
                     "WHERE bot_id = ? AND chat_id = ? AND message_id = ? AND subject_id = ? AND generation = ? "
                     "AND phase = ? AND lease_until > ? AND stop_at > ? AND expires_at > ? RETURNING message_id",
                 )
                 .bind(
                     phase,
+                    retry,
                     retry,
                     json.dumps(action) if phase == "delete" and action is not None else None,
                     retry,
@@ -350,9 +356,15 @@ class ModelTasks:
                 await self.finish(task, "done", max(now, int(time.time())))
                 return
             state = payload["state"]
-            spam = await self._profile_match(payload, fetcher, token, can_act=can_act)
+            profile_match = await self._profile_match(payload, fetcher, token, can_act=can_act)
+            # A history outage after inference must not force a second provider call.
+            established = (profile_match is True or bool(models)) and await self._established_sender(
+                payload, task.chat_id
+            )
+            spam = profile_match and not established
             if spam is False and models and await can_act():
-                model = models[(task.attempts - 1) % len(models)]
+                failures = payload["provider_failures"]
+                model = models[failures % len(models)]
                 file_id = None if joining else payload.get("sticker_file_id")
                 # Reserve the remaining lease for the provider call and the durable result.
                 deadline = now + LEASE_SECONDS - MODEL_TIMEOUT_SECONDS - 4
@@ -363,10 +375,11 @@ class ModelTasks:
                 try:
                     probability = await spam_probability(fetcher, model, state, joining=joining, image=image)
                 except ModelRetryError as error:
-                    retry = (error.retryable or task.attempts < len(models)) and await can_act()
+                    retry = (error.retryable or failures + 1 < len(models)) and await can_act()
                     await self.finish(task, "classify" if retry else "done", max(now, int(time.time())), retry=retry)
                     return
-                spam = probability is not None and probability >= SPAM_THRESHOLD
+                threshold = ESTABLISHED_SPAM_THRESHOLD if established else SPAM_THRESHOLD
+                spam = probability is not None and probability >= threshold
             now = max(now, int(time.time()))
             phase = "delete" if spam and await can_act() else "done"
             if not await self.finish(task, phase, now, action=action) or phase == "done":
@@ -424,15 +437,14 @@ class ModelTasks:
         biography = state.get("bio")
         if payload.get("joining") is True and isinstance(biography, str):
             state["bio"] = biography[:MAX_PROFILE_TEXT]
-        profile_match = deferred_regex_match(state)
-        if not profile_match or payload.get("joining") is True:
-            return profile_match
-        established = (
-            identifier is not None
-            and isinstance(target, dict)
-            and await self.store.is_established(self.bot_id, target["chat"]["id"], identifier)
-        )
-        return not established
+        return deferred_regex_match(state)
+
+    async def _established_sender(self, payload: dict[str, object], chat_id: int) -> bool:
+        target = payload.get("target")
+        if payload.get("joining") is True or not isinstance(target, dict):
+            return False
+        identifier = user_id(target)
+        return identifier is not None and await self.store.is_established(self.bot_id, chat_id, identifier)
 
     async def _owns(self, task: Task, now: int) -> bool:
         with storage_errors():

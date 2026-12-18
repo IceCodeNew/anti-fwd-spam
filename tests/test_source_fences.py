@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-from anti_fwd_spam.evidence import ALLOW_REQUESTED, ALLOWED, RETENTION_SECONDS, ReportStore
+from anti_fwd_spam.evidence import ALLOW_REQUESTED, ALLOWED, RETENTION_SECONDS, EvidenceError, ReportStore
 from anti_fwd_spam.model import ModelConfig
 from anti_fwd_spam.moderation import Moderator
 from anti_fwd_spam.policy import Config
@@ -203,6 +203,29 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         assert row is not None
         self.assertEqual(row.history_removed, 0)
         self.assertIn(80, self.telegram.messages)
+
+    async def test_history_outage_preserves_provider_order(self) -> None:
+        """user: Only a failed provider call can move a retry to a paid fallback."""
+        models = (*MODELS, ModelConfig("https://fallback.invalid/decisions", "fallback", "test-key"))
+        current = {**message(), "from": {"id": 22, "is_bot": False, "first_name": "Member"}}
+        moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", models)
+        update = json.dumps({"update_id": 10, "message": current}).encode()
+        self.assertEqual((await moderator.process("application/json", update)).status, 200)
+        assert moderator.background is not None
+        await self.database.prepare("ALTER TABLE member_activity RENAME TO unavailable_activity").run()
+        with self.assertRaises(EvidenceError):
+            await moderator.background
+        await self.database.prepare("ALTER TABLE unavailable_activity RENAME TO member_activity").run()
+        self.assertNotIn("decisions", [name for name, _ in self.telegram.calls])
+        self.telegram.faults.add("decisions")
+        for due in (NOW + 60, NOW + 180):
+            task = await self.tasks.claim(due)
+            assert task is not None
+            await self.tasks.run(task, self.telegram, CONFIG.bot_token, models, due)
+            self.telegram.faults.clear()
+        calls = [body["model"] for name, body in self.telegram.calls if name == "decisions"]
+        self.assertEqual(calls, ["test", "fallback"])
+        self.assertNotIn(81, self.telegram.messages)
 
     async def test_replayed_content_decision_only_retries_deletion(self) -> None:
         """user: Given a spam decision then a 429, When the update replays, Then it cannot ban or clean history."""

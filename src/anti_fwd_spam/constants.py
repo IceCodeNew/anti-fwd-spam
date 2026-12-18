@@ -11,6 +11,7 @@ MODEL_TIMEOUT_SECONDS = 8
 MAX_MODEL_RESPONSE_BYTES = 65_536
 
 SPAM_THRESHOLD = 0.90
+ESTABLISHED_SPAM_THRESHOLD = 0.95
 
 MODEL_PROVIDERS = {
     "EXPERIENTIAL_API_KEY": ("https://api.experientiallabs.ai/v1/decisions", "gpt-6-luna-decisions:free"),

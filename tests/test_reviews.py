@@ -311,10 +311,13 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.dispatch(source_command_update())).status, 503)
         self.assertEqual(await self.moderator.list_pending_reviews(10), [])
         await self.database.prepare("ALTER TABLE unavailable_activity RENAME TO member_activity").run()
-        self.assertEqual((await self.dispatch(source_command_update())).status, 200)
+        with patch("time.time", return_value=NOW + 60):
+            self.assertEqual((await self.dispatch(source_command_update())).status, 200)
         (entry,) = await self.moderator.list_pending_reviews(10)
         assert isinstance(entry["payload"], dict)
         self.assertEqual(entry["payload"]["spam_threshold"], 0.95)
+        with patch("time.time", return_value=NOW + RETENTION_SECONDS):
+            self.assertEqual(await self.moderator.list_pending_reviews(10), [])
 
     async def test_unlisted_bare_source_command_is_queued(self) -> None:
         """user: Given an unlisted bare /bs reply, When it is recorded, Then the same review queue receives it."""

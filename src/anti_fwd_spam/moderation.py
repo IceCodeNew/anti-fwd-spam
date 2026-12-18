@@ -517,8 +517,7 @@ class Moderator:
         if await self.store.review(*key) is not None:
             self.background = None
             return AppResponse(200, "report recorded")
-        now = int(time.time())
-        await self.store.save(key, update.raw_json, now, 0)
+        evidence = await self.store.save(key, update.raw_json, int(time.time()), 0)
         threshold = await self._review_threshold(update.chat_id, target)
         payload = _review_payload(
             update, target_info, target, source_id=source_id, sticker=sticker, spam_threshold=threshold
@@ -532,7 +531,7 @@ class Moderator:
                 target_sender_id=target_info.user_id,
                 reporter_id=reporter_id(update),
                 payload_json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-                created_at=now,
+                created_at=evidence.received_at,
             ),
         )
         self.background = (

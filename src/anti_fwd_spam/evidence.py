@@ -47,6 +47,7 @@ class StoredReport:
     body: str
     moderation_result: str | None
     ban_claimed: bool
+    received_at: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -522,7 +523,7 @@ class ReportStore:
             )
             row = (
                 await self.database.prepare(
-                    "SELECT response_status, response_body, moderation_result, ban_claimed "
+                    "SELECT response_status, response_body, moderation_result, ban_claimed, received_at "
                     "FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = ?",
                 )
                 .bind(bot_id, update_id, subject_id)
@@ -533,6 +534,7 @@ class ReportStore:
                 str(row.response_body or ""),
                 str(row.moderation_result) if row.moderation_result is not None else None,
                 bool(row.ban_claimed),
+                int(row.received_at),
             )
 
     async def enqueue_review(self, bot_id: int, review: PendingReview) -> bool:

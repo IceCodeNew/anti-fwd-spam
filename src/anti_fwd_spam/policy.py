@@ -12,6 +12,7 @@ from .constants import (
     MAX_ID_ENTRIES,
     MAX_SECRET_LENGTH,
     MAX_TELEGRAM_ID,
+    MODEL_CONTENT_FIELDS,
     SUPPORTED_CHAT_TYPES,
     SUPPORTED_FORWARD_ORIGINS,
     TOKEN_PART_COUNT,
@@ -336,6 +337,25 @@ def parse_update(raw_json: str) -> TelegramUpdate | None:
         edited=edited,
         sources=sources,
     )
+
+
+def single_joiner(notice: dict[str, object], update: TelegramUpdate) -> tuple[int, str | None] | None:
+    """Read one distinct account from a join notice, never from its inviter."""
+    members = notice.get("new_chat_members")
+    if (
+        not isinstance(members, list)
+        or {"forward_origin", "edit_date", "left_chat_member"}.intersection(notice)
+        or MODEL_CONTENT_FIELDS.intersection(notice)
+    ):
+        return None
+    try:
+        _validate_join(notice, update.chat_type, update.update_id)
+    except (TypeError, ValueError):
+        return None
+    if len({member["id"] for member in members}) != 1:
+        return None
+    username = members[0].get("username")
+    return members[0]["id"], username if isinstance(username, str) else None
 
 
 def _validate_join(message: dict[str, object], chat_type: str, update_id: int | None) -> None:

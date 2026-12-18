@@ -1,0 +1,1 @@
+ALTER TABLE reports ADD COLUMN local_ban INTEGER NOT NULL DEFAULT 0 CHECK (local_ban IN (0, 1));

@@ -208,6 +208,27 @@ for (const stage of ['inference', 'deletion']) {
   });
 }
 
+test('user: a history outage during inference cannot reopen a completed decision for an established sender', async () => {
+  await database.prepare('INSERT INTO member_activity VALUES (123,-10012,22,10)').run();
+  let calls = 0;
+  model.response = async () => {
+    calls++;
+    await database.prepare('ALTER TABLE member_activity RENAME TO unavailable_activity').run();
+    return Response.json({ answers: [{ name: 'spam', type: 'predicate', probability: 0.94 }] });
+  };
+  telegram.send(message());
+  try {
+    assert.equal((await dispatch({ update_id: 1, message: message() })).status, 200);
+    assert.equal((await task()).phase, 'done');
+  } finally {
+    await database.prepare('ALTER TABLE unavailable_activity RENAME TO member_activity').run();
+  }
+  await tick((await task()).created_at + 600);
+  assert.equal(calls, 1);
+  assert.equal(telegram.has(81), true);
+  assert.equal(telegram.canSend(22), true);
+});
+
 test('user: Given an edit during inference, When the stale spam answer arrives, Then the edited message remains', async () => {
   const started = Promise.withResolvers();
   const release = Promise.withResolvers();

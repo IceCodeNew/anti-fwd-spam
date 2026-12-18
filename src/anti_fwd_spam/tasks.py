@@ -351,7 +351,10 @@ class ModelTasks:
                 return
             state = payload["state"]
             profile_match = await self._profile_match(payload, fetcher, token, can_act=can_act)
-            established = profile_match is True and await self._established_sender(payload, task.chat_id)
+            # A history outage after inference must not force a second provider call.
+            established = (profile_match is True or bool(models)) and await self._established_sender(
+                payload, task.chat_id
+            )
             spam = profile_match and not established
             if spam is False and models and await can_act():
                 model = models[(task.attempts - 1) % len(models)]
@@ -368,15 +371,8 @@ class ModelTasks:
                     retry = (error.retryable or task.attempts < len(models)) and await can_act()
                     await self.finish(task, "classify" if retry else "done", max(now, int(time.time())), retry=retry)
                     return
-                # Only scores between the thresholds can require a new membership lookup.
-                spam = probability is not None and (
-                    probability >= ESTABLISHED_SPAM_THRESHOLD
-                    or (
-                        probability >= SPAM_THRESHOLD
-                        and not established
-                        and not await self._established_sender(payload, task.chat_id)
-                    )
-                )
+                threshold = ESTABLISHED_SPAM_THRESHOLD if established else SPAM_THRESHOLD
+                spam = probability is not None and probability >= threshold
             now = max(now, int(time.time()))
             phase = "delete" if spam and await can_act() else "done"
             if not await self.finish(task, phase, now, action=action) or phase == "done":

@@ -324,9 +324,19 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0].update_id, 501)
 
     async def test_redelivery_does_not_duplicate_the_review(self) -> None:
-        """user: Given a redelivered unlisted report, When recorded twice, Then one review stays queued."""
-        await self.dispatch(report_update())
-        await self.dispatch(report_update())
+        """user: Redelivery keeps the original review even if member history becomes unavailable."""
+        await self.database.prepare("INSERT INTO member_activity VALUES (123, -100, 33, 10)").run()
+        self.assertEqual((await self.dispatch(report_update())).status, 200)
+        (original,) = await self.moderator.list_pending_reviews(10)
+        assert isinstance(original["payload"], dict)
+        self.assertEqual(original["payload"]["spam_threshold"], 0.95)
+        await self.database.prepare("ALTER TABLE member_activity RENAME TO unavailable_activity").run()
+        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", ())
+        self.assertEqual((await self.dispatch(report_update())).status, 200)
+        self.assertEqual(await self.moderator.list_pending_reviews(10), [original])
+        self.assertEqual((await self.moderator.resolve_review(500, "not_spam")).status, 200)
+        self.assertEqual((await self.dispatch(report_update())).status, 200)
+        self.assertEqual(await self.moderator.list_pending_reviews(10), [])
         self.assertEqual(len(await self.queued()), 1)
 
     async def test_listed_report_is_sampled_not_queued(self) -> None:

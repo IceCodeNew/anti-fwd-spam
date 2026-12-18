@@ -514,6 +514,9 @@ class Moderator:
         if target_info.user_id is not None and target_info.user_id == reporter_id(update):
             return AppResponse(200, "report ignored")
         key = (self.actions.bot_id, update.update_id)
+        if await self.store.review(*key) is not None:
+            self.background = None
+            return AppResponse(200, "report recorded")
         now = int(time.time())
         await self.store.save(key, update.raw_json, now, 0)
         threshold = await self._review_threshold(update.chat_id, target)

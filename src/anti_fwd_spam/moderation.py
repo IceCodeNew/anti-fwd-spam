@@ -251,17 +251,16 @@ class Moderator:
         )
 
     def _is_reply_report(self, update: TelegramUpdate) -> bool:
-        """Keep rejected /ban replies from reporting the inviter through a separate mention."""
+        """Prevent /ban mentions from reporting inviters or directly punishing message authors."""
         target = reply_target(update.message)
         if target is None or not mentions_bot(update.message, self.bot_username):
             return False
-        if "new_chat_members" in target and any(
-            isinstance(text, str) and re.match(r"\s*/(?i:ban)(?![a-zA-Z0-9_])", text)
-            for text in (update.message.get("text"), update.message.get("caption"))
-        ):
-            return False
-        return (
-            not self.reporting.authorized(update) or command_argument(update.message, self.bot_username, "/ban") is None
+        return not (
+            ("new_chat_members" in target or self.reporting.authorized(update))
+            and any(
+                isinstance(text, str) and re.match(r"\s*/(?i:ban)(?![a-zA-Z0-9_])", text)
+                for text in (update.message.get("text"), update.message.get("caption"))
+            )
         )
 
     async def process(self, content_type: str | None, body: bytes) -> AppResponse:

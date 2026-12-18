@@ -163,15 +163,28 @@ test('user: Given an unlisted member, When /ban mentions the bot, Then only an o
   assert.deepEqual((await database.prepare('SELECT target_sender_id FROM pending_reviews').all()).results, [{ target_sender_id: 22 }]);
 });
 
-for (const [sender, suffix, outcome] of [
-  [33, '', 'queues the report'],
-  [33, ' campaign_123', 'queues the report despite a campaign marker'],
-  [11, '', 'ignores the invalid listed command'],
+test('user: Given a listed member, When they mention the bot on an ordinary message, Then that non-/ban mention still reports and bans', async () => {
+  telegram.members.set(22, { status: 'member' });
+  const update = report(message());
+  send(update);
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(telegram.canJoin(22), false);
+  assert.deepEqual(await blacklisted(), [{ bot_id: 123, user_id: 22 }]);
+});
+
+for (const [sender, text, outcome, caption] of [
+  [33, '/ban @test_gate_bot', 'queues the report'],
+  [33, '/ban @test_gate_bot campaign_123', 'queues the report despite a campaign marker'],
+  [11, '/ban @test_gate_bot', 'ignores the invalid listed command'],
+  [11, '/ban， @test_gate_bot', 'ignores the listed command with punctuation'],
+  [11, '/ban @test_gate_bot', 'ignores the listed command in a caption', true],
 ]) {
   test(`user: Given an ordinary message, When a /ban reply mentions the bot, Then it ${outcome} without punishment`, async () => {
     telegram.members.set(33, { status: 'member' });
-    const update = command(sender, '/ban @test_gate_bot' + suffix, message());
-    update.message.entities.push({ type: 'mention', offset: 5, length: 14 });
+    const update = command(sender, '/ban', message());
+    update.message.text = text;
+    update.message.entities.push({ type: 'mention', offset: text.indexOf('@'), length: 14 });
+    if (caption) asPhoto(update.message);
     send(update);
     assert.equal((await dispatch(update)).status, 200);
     for (const id of [sender, 22]) {

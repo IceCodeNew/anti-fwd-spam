@@ -228,6 +228,9 @@ class ModelTasks:
             row = (
                 await self.database.prepare(
                     "UPDATE model_tasks SET attempts = attempts + 1, generation = generation + 1, lease_until = ?, "
+                    # Legacy tasks used every prior claim to advance the provider rotation.
+                    "input_json = CASE WHEN phase = 'classify' THEN "
+                    "json_insert(input_json, '$.provider_failures', attempts) ELSE input_json END, "
                     "due_at = ? + CASE attempts WHEN 0 THEN ? WHEN 1 THEN ? ELSE ? END "
                     "WHERE rowid = (SELECT rowid FROM model_tasks WHERE bot_id = ? AND phase != 'done' "
                     "AND due_at <= ? AND lease_until <= ? AND stop_at > ? AND expires_at > ? "
@@ -275,13 +278,16 @@ class ModelTasks:
         with storage_errors():
             row = (
                 await self.database.prepare(
-                    "UPDATE model_tasks SET phase = ?, input_json = CASE WHEN ? THEN input_json ELSE ? END, "
+                    "UPDATE model_tasks SET phase = ?, input_json = CASE WHEN ? AND phase = 'classify' THEN "
+                    "json_set(input_json, '$.provider_failures', json_extract(input_json, '$.provider_failures') + 1) "
+                    "WHEN ? THEN input_json ELSE ? END, "
                     "attempts = CASE WHEN ? THEN attempts ELSE 0 END, due_at = ?, lease_until = 0 "
                     "WHERE bot_id = ? AND chat_id = ? AND message_id = ? AND subject_id = ? AND generation = ? "
                     "AND phase = ? AND lease_until > ? AND stop_at > ? AND expires_at > ? RETURNING message_id",
                 )
                 .bind(
                     phase,
+                    retry,
                     retry,
                     json.dumps(action) if phase == "delete" and action is not None else None,
                     retry,
@@ -357,7 +363,8 @@ class ModelTasks:
             )
             spam = profile_match and not established
             if spam is False and models and await can_act():
-                model = models[(task.attempts - 1) % len(models)]
+                failures = payload["provider_failures"]
+                model = models[failures % len(models)]
                 file_id = None if joining else payload.get("sticker_file_id")
                 # Reserve the remaining lease for the provider call and the durable result.
                 deadline = now + LEASE_SECONDS - MODEL_TIMEOUT_SECONDS - 4
@@ -368,7 +375,7 @@ class ModelTasks:
                 try:
                     probability = await spam_probability(fetcher, model, state, joining=joining, image=image)
                 except ModelRetryError as error:
-                    retry = (error.retryable or task.attempts < len(models)) and await can_act()
+                    retry = (error.retryable or failures + 1 < len(models)) and await can_act()
                     await self.finish(task, "classify" if retry else "done", max(now, int(time.time())), retry=retry)
                     return
                 threshold = ESTABLISHED_SPAM_THRESHOLD if established else SPAM_THRESHOLD

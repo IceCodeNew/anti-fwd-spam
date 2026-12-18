@@ -87,6 +87,8 @@ class BanTarget:
     before_message_id: int
     message_id: int | None = None
     username: str | None = None
+    join_notice: bool = False
+    local_only: bool = False
 
 
 class Actions:
@@ -314,7 +316,7 @@ class Actions:
         if update.update_id is None:
             return AppResponse(400, "invalid moderation update")
         key = (self.bot_id, update.update_id)
-        saved = await self.store.save(key, update.raw_json, int(time.time()), subject_id)
+        saved = await self.store.save(key, update.raw_json, int(time.time()), subject_id, local_ban=target.local_only)
         if saved.status is not None:
             return AppResponse(
                 saved.status,
@@ -323,7 +325,17 @@ class Actions:
                 sender_banned=saved.moderation_result == BANNED
                 or (saved.moderation_result is not None and BANNED in saved.moderation_result.split("; ")),
             )
-        if not await self._may_ban(target.user_id, update.update_id, can_act):
+        target = replace(target, local_only=target.local_only or saved.local_ban)
+
+        async def may_ban() -> bool:
+            if can_act is not None and not await can_act():
+                return False
+            if target.user_id is None:
+                return True
+            chat_id = target.chat_id if target.local_only else None
+            return (await self.store.newer_allow(self.bot_id, target.user_id, key[1], chat_id=chat_id)) is None
+
+        if not await may_ban():
             return AppResponse(200, "moderation cancelled")
         if saved.ban_claimed and saved.moderation_result is None:
             # Another delivery may still be recording success. Do not finalize its progress.
@@ -332,7 +344,7 @@ class Actions:
                 "ban confirmation failed; check membership and submit a new report if needed",
                 needs_confirmation=True,
             )
-        response = await self._execute_ban(target, key, saved, subject_id=subject_id, can_act=can_act)
+        response = await self._execute_ban(target, key, saved, subject_id=subject_id, can_act=may_ban)
         if target.message_id is not None and remove_report:
             response = await self._remove_report_message(target.chat_id, target.before_message_id, response)
         await self.store.finish(*key, response.status, response.body, subject_id)
@@ -345,18 +357,18 @@ class Actions:
         saved: StoredReport,
         *,
         subject_id: int,
-        can_act: Callable[[], Awaitable[bool]] | None,
+        can_act: Callable[[], Awaitable[bool]],
     ) -> AppResponse:
         chat_id, identifier = target.chat_id, target.user_id
         response = await self._resume_ban(target, report_key, saved, subject_id, can_act=can_act)
         if response is None:
             # No account to ban, or a protected administrator: only an explicit report target remains.
-            if target.message_id is None:
+            if target.message_id is None or target.join_notice:
                 return AppResponse(200, "account moderation skipped; protected administrator")
             response = AppResponse(200, "ban skipped")
-        if response.needs_confirmation:
+        if response.needs_confirmation or (target.join_notice and not response.sender_banned):
             return response
-        if not await self._may_ban(identifier, report_key[1], can_act):
+        if not await can_act():
             return AppResponse(200, "moderation cancelled")
         # A report deletes its target unless the target is already removed or the ban waits for a retry.
         if target.message_id is not None and response.status == HTTPStatus.OK and not response.target_removed:
@@ -366,10 +378,11 @@ class Actions:
         if response.target_removed:
             await self.store.remember_moderation(*report_key, response.body, subject_id)
         if identifier is not None and response.sender_banned:
-            await self.store.blacklist_user(
-                self.bot_id, identifier, int(time.time()), update_id=report_key[1], username=target.username
-            )
-            if response.status == HTTPStatus.OK and await self._may_ban(identifier, report_key[1], can_act):
+            if not target.local_only:
+                await self.store.blacklist_user(
+                    self.bot_id, identifier, int(time.time()), update_id=report_key[1], username=target.username
+                )
+            if response.status == HTTPStatus.OK and await can_act():
                 response = await self._remove_recent_history(chat_id, identifier, target.before_message_id, response)
         return response
 
@@ -380,7 +393,7 @@ class Actions:
         saved: StoredReport,
         subject_id: int,
         *,
-        can_act: Callable[[], Awaitable[bool]] | None,
+        can_act: Callable[[], Awaitable[bool]],
     ) -> AppResponse | None:
         if saved.moderation_result == BANNED:
             # The ban succeeded, but the target deletion or report cleanup did not finish.
@@ -450,16 +463,6 @@ class Actions:
             return replace(response, status=503, body=response.body + "; history cleanup pending retry")
         return replace(response, body=response.body + "; recent history cleared")
 
-    async def _may_ban(
-        self,
-        identifier: int | None,
-        update_id: int,
-        can_act: Callable[[], Awaitable[bool]] | None,
-    ) -> bool:
-        if can_act is not None and not await can_act():
-            return False
-        return identifier is None or (await self.store.newer_allow(self.bot_id, identifier, update_id)) is None
-
     async def _compensate_ban(self, chat_id: int, identifier: int, update_id: int) -> AppResponse | None:
         """Undo an older late ban only when no newer confirmed ban has superseded the allow."""
         allow_id = await self.store.newer_allow(self.bot_id, identifier, update_id, chat_id=chat_id)
@@ -486,13 +489,13 @@ class Actions:
         identifier: int,
         report_key: tuple[int, int],
         subject_id: int,
-        can_act: Callable[[], Awaitable[bool]] | None,
+        can_act: Callable[[], Awaitable[bool]],
     ) -> AppResponse | None:
         try:
             status = await self.member_status(chat_id, identifier)
             if status in ADMIN_STATUSES:
                 return None
-            if not await self._may_ban(identifier, report_key[1], can_act):
+            if not await can_act():
                 return AppResponse(200, "moderation cancelled")
             if status != "kicked":
                 response = await self._send_ban(chat_id, identifier, report_key, subject_id, can_act)
@@ -511,13 +514,13 @@ class Actions:
         identifier: int,
         report_key: tuple[int, int],
         subject_id: int,
-        can_act: Callable[[], Awaitable[bool]] | None,
+        can_act: Callable[[], Awaitable[bool]],
     ) -> AppResponse | None:
         if not await self.store.claim_ban(*report_key, subject_id):
             return AppResponse(503, "ban already attempted; retry pending")
         permitted = False
         try:
-            permitted = await self._may_ban(identifier, report_key[1], can_act)
+            permitted = await can_act()
         finally:
             if not permitted:
                 await self.store.release_ban(*report_key, subject_id)

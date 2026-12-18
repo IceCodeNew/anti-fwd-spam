@@ -72,6 +72,8 @@ Samples drive no moderation. An agent can study them alongside judged queue entr
 
 Ordinary message filtering deletes the triggering message and can permanently mute a human sender without adding an account blacklist entry. Join-profile filtering instead permanently bans the matched new member and deletes the join notice, recording the confirmed account ban. Administrators and group owners are protected. Deleted messages cannot be restored.
 
+To remove a member who just joined, reply with `/ban` to a supergroup notice that names only that member. For a listed reporter, including a listed administrator, the bot also adds the account to its blacklist across groups. An unlisted owner or administrator can ban only in that supergroup. Use `/allow <account ID>` there to undo a local ban, since a local ban saves no username in the blacklist.
+
 To undo an account ban or permanent mute, use an identity in `REPORTER_IDS`, or an owner or administrator of the affected supergroup, to send `/allow @username` or `/allow <account ID>` in that supergroup. Known usernames are retained on confirmed account bans and checked against that account's current numeric profile. Prefer the numeric ID for entries without a stored username, renamed or ambiguous accounts, or when Telegram cannot resolve the identity. A reporter-issued command removes this bot's account entry and the matching shared source entry. An administrator-issued command leaves both entries in place. Either form unbans a kicked account or lifts a restricted member's personal restrictions in the current group. It does not automatically add a removed account back or change group-wide default permissions. It does not affect other groups' bans and restrictions, other bots' account entries, or sticker lists. This is not a lasting exemption from future advertisements or new reports.
 
 Inspect D1 in the Cloudflare dashboard. Replace the example IDs with the moderation bot ID and the value from your database:
@@ -96,7 +98,7 @@ DELETE FROM blacklisted_stickers
 WHERE bot_id = 123456789 AND file_unique_id = 'example_unique_id';
 ```
 
-Manual database removal affects future filtering. Lift an existing Telegram restriction separately. `/allow` handles account-ban and mute recovery together with list removal; confirmed recovery is not repeated during cleanup retries. If the command reports uncertain recovery, inspect membership and permissions before you send a new command. The old request will not blindly repeat a permission-changing operation. Keep member information private when you view or export D1 data.
+Manual database removal affects future filtering. Lift an existing Telegram restriction separately. Only a listed reporter's `/allow` also removes account and source blacklist entries. Cleanup retries never repeat a confirmed recovery. If the command reports uncertain recovery, inspect membership and permissions before you send a new command. The old request will not blindly repeat a permission-changing operation. Keep member information private when you view or export D1 data.
 
 ## Delivery and troubleshooting
 
@@ -111,7 +113,7 @@ curl --silent --show-error --fail-with-body \
 
 | Symptom | Check |
 | --- | --- |
-| Reports, `/bs`, or `/allow` do nothing | Check the sending identity, `REPORTER_IDS`, and `BOT_USERNAME`. |
+| Reports, `/bs`, `/ban`, or `/allow` do nothing | Check the sending identity, `REPORTER_IDS`, and `BOT_USERNAME`. |
 | Webhook returns `401` | Confirm the saved and registered `TELEGRAM_WEBHOOK_SECRET` match. |
 | Webhook returns `404` | Use the deployed URL ending in `/webhook`. |
 | Deletion, mute, or ban fails | Check bot administrator permissions and target protection. |

@@ -47,6 +47,7 @@ class StoredReport:
     body: str
     moderation_result: str | None
     ban_claimed: bool
+    local_ban: bool
     received_at: int
 
 
@@ -229,6 +230,8 @@ class ReportStore:
                     "((n.subject_id = ? OR (n.subject_id = 0 AND "
                     "COALESCE(json_extract(n.raw_update, '$.message.reply_to_message.from.id'), "
                     "json_extract(n.raw_update, '$.edited_message.reply_to_message.from.id')) = ?)) "
+                    "AND (n.local_ban = 0 OR json_extract(n.raw_update, '$.message.chat.id') = "
+                    "json_extract(reports.raw_update, '$.message.chat.id')) "
                     "AND (n.ban_claimed = 1 OR n.moderation_result = ? OR n.moderation_result LIKE '%; banned')))) "
                     "AND NOT EXISTS (SELECT 1 FROM automatic_mutes AS m WHERE m.bot_id = reports.bot_id "
                     "AND m.chat_id = json_extract(reports.raw_update, '$.message.chat.id') "
@@ -368,17 +371,32 @@ class ReportStore:
     async def blacklist_user(
         self, bot_id: int, user_id: int, now: int, *, update_id: int | None = None, username: str | None = None
     ) -> None:
-        """Retain confirmed banned accounts unless a newer allow fenced this event."""
+        """Check for concurrent scope reductions and newer allows at the point of insertion."""
         with storage_errors():
             await (
                 self.database.prepare(
                     "INSERT INTO blacklisted_users (bot_id, user_id, added_at, username) SELECT ?, ?, ?, ? "
-                    "WHERE NOT EXISTS (SELECT 1 FROM reports WHERE bot_id = ? AND subject_id = 0 "
+                    "WHERE NOT EXISTS (SELECT 1 FROM reports WHERE bot_id = ? AND update_id = ? "
+                    "AND subject_id = ? AND local_ban = 1) "
+                    "AND NOT EXISTS (SELECT 1 FROM reports WHERE bot_id = ? AND subject_id = 0 "
                     "AND command_source_id = ? AND moderation_result IN (?, ?, ?, ?) "
                     "AND (? IS NULL OR update_id > ?)) ON CONFLICT(bot_id, user_id) DO UPDATE "
                     "SET username = COALESCE(excluded.username, blacklisted_users.username)",
                 )
-                .bind(bot_id, user_id, now, username, bot_id, user_id, *ALLOW_MARKERS, update_id, update_id)
+                .bind(
+                    bot_id,
+                    user_id,
+                    now,
+                    username,
+                    bot_id,
+                    update_id,
+                    user_id,
+                    bot_id,
+                    user_id,
+                    *ALLOW_MARKERS,
+                    update_id,
+                    update_id,
+                )
                 .run()
             )
 
@@ -501,6 +519,8 @@ class ReportStore:
         raw_json: str,
         now: int,
         subject_id: int,
+        *,
+        local_ban: bool = False,
     ) -> StoredReport:
         """Insert immutable evidence once and read durable processing progress."""
         bot_id, update_id = report_key
@@ -508,8 +528,12 @@ class ReportStore:
             await (
                 self.database.prepare(
                     "INSERT INTO reports "
-                    "(bot_id, update_id, subject_id, received_at, expires_at, raw_update) "
-                    "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(bot_id, update_id, subject_id) DO NOTHING",
+                    "(bot_id, update_id, subject_id, received_at, expires_at, raw_update, local_ban) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(bot_id, update_id, subject_id) "
+                    "DO UPDATE SET local_ban = 1 "
+                    "WHERE excluded.local_ban = 1 AND reports.local_ban = 0 "
+                    "AND reports.response_status IS NULL AND reports.ban_claimed = 0 "
+                    "AND reports.moderation_result IS NULL",
                 )
                 .bind(
                     bot_id,
@@ -518,12 +542,13 @@ class ReportStore:
                     now,
                     now + RETENTION_SECONDS,
                     raw_json,
+                    int(local_ban),
                 )
                 .run()
             )
             row = (
                 await self.database.prepare(
-                    "SELECT response_status, response_body, moderation_result, ban_claimed, received_at "
+                    "SELECT response_status, response_body, moderation_result, ban_claimed, local_ban, received_at "
                     "FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = ?",
                 )
                 .bind(bot_id, update_id, subject_id)
@@ -534,6 +559,7 @@ class ReportStore:
                 str(row.response_body or ""),
                 str(row.moderation_result) if row.moderation_result is not None else None,
                 bool(row.ban_claimed),
+                bool(row.local_ban),
                 int(row.received_at),
             )
 

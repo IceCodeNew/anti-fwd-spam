@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import time
 from dataclasses import replace
 from http import HTTPStatus
@@ -33,6 +34,7 @@ from .policy import (
     only_mentions_bot,
     parse_update,
     reply_target,
+    single_joiner,
     sticker_set_name,
     sticker_unique_id,
 )
@@ -86,7 +88,7 @@ def mentions_bot(message: dict[str, object], bot_username: str) -> bool:
     return False
 
 
-def reported_target(update: TelegramUpdate) -> BanTarget | None:
+def _group_reply(update: TelegramUpdate) -> tuple[dict[str, object], int] | None:
     """Validate a group-local reply before recording sources or punishing accounts."""
     target = reply_target(update.message)
     if target is None or not update.in_group or update.chat_id >= 0 or update.update_id is None:
@@ -100,6 +102,15 @@ def reported_target(update: TelegramUpdate) -> BanTarget | None:
         or target_id <= 0
     ):
         return None
+    return target, target_id
+
+
+def reported_target(update: TelegramUpdate) -> BanTarget | None:
+    """Target the original sender of a reported message."""
+    reply = _group_reply(update)
+    if reply is None:
+        return None
+    target, target_id = reply
     sender = target.get("from")
     username = sender.get("username") if isinstance(sender, dict) and "sender_chat" not in target else None
     return BanTarget(
@@ -217,17 +228,26 @@ class Moderator:
         self.background: Coroutine[object, object, None] | None = None
         self.actions = Actions(fetcher, config.bot_token, store)
         self.reporting = Reporting(config.reporter_ids)
-        self.command_plugins = (
+        self.source_plugins = (
             ReportingPlugin(
                 "command",
                 lambda update: command_argument(update.message, self.bot_username, "/bs") is not None,
                 self.source_command,
                 self.record_denied_source,
             ),
+        )
+        self.access_plugins = (
             ReportingPlugin(
                 "allow",
                 lambda update: command_argument(update.message, self.bot_username, "/allow") is not None,
                 self.allow_command,
+                self._admin_allow,
+            ),
+            ReportingPlugin(
+                "ban",
+                lambda update: command_argument(update.message, self.bot_username, "/ban") == "",
+                self.ban_command,
+                self._admin_ban,
             ),
         )
         self.dm_plugins = (
@@ -238,14 +258,20 @@ class Moderator:
             ),
         )
         self.reply_plugins = (
-            ReportingPlugin(
-                "report",
-                lambda update: (
-                    reply_target(update.message) is not None and mentions_bot(update.message, self.bot_username)
-                ),
-                self._report_listed,
-                self.record_report,
-            ),
+            ReportingPlugin("report", self._is_reply_report, self._report_listed, self.record_report),
+        )
+
+    def _is_reply_report(self, update: TelegramUpdate) -> bool:
+        """Prevent /ban mentions from reporting inviters or directly punishing message authors."""
+        target = reply_target(update.message)
+        if target is None or not mentions_bot(update.message, self.bot_username):
+            return False
+        return not (
+            ("new_chat_members" in target or self.reporting.authorized(update))
+            and any(
+                isinstance(text, str) and re.match(r"\s*/(?i:ban)(?![a-zA-Z0-9_])", text)
+                for text in (update.message.get("text"), update.message.get("caption"))
+            )
         )
 
     async def process(self, content_type: str | None, body: bytes) -> AppResponse:
@@ -258,17 +284,18 @@ class Moderator:
             return AppResponse(400, "invalid update")
         if update is None:
             return AppResponse(200, "ignored")
+        plugins = self.access_plugins
         if self.reporting.authorized(update):
-            response = await self.reporting.dispatch(self.command_plugins, update)
-            if response is not None:
-                if update.edited and update.in_group:
-                    try:
-                        await self.cancel_model_task(update)
-                    except EvidenceError:
-                        return AppResponse(503, MODEL_TASK_STORAGE_FAILURE)
-                return response
-        response = await self._admin_allow(update)
-        return response if response is not None else await self.process_update(update)
+            plugins = (*plugins, *self.source_plugins)
+        response = await self.reporting.dispatch(plugins, update)
+        if response is None:
+            return await self.process_update(update)
+        if update.edited and update.in_group:
+            try:
+                await self.cancel_model_task(update)
+            except EvidenceError:
+                return AppResponse(503, MODEL_TASK_STORAGE_FAILURE)
+        return response
 
     async def process_update(self, update: TelegramUpdate) -> AppResponse:
         """Route a group message through its policies, or a private message to sample submission."""
@@ -304,7 +331,7 @@ class Moderator:
         response = await self.reporting.dispatch(self.reply_plugins, update)
         if response is not None:
             return response
-        response = await self.reporting.dispatch(self.command_plugins, update)
+        response = await self.reporting.dispatch(self.source_plugins, update)
         if response is not None:
             return response
         try:
@@ -407,29 +434,62 @@ class Moderator:
             reply += "\nBan result is uncertain; check membership before submitting a new report."
         return await self._finish_command(update, reply, response)
 
-    async def _admin_allow(self, update: TelegramUpdate) -> AppResponse | None:
-        """Run /allow for a supergroup administrator who is not a listed reporter.
-
-        Administrators can already lift restrictions in Telegram itself; the
-        command additionally records the allow fence a manual restoration
-        cannot write. It restores access in this group only and leaves the
-        global blacklist entries to listed reporters. Every other command
-        stays limited to listed reporters.
-        """
-        if (
-            update.edited
-            or update.chat_type != "supergroup"
-            or command_argument(update.message, self.bot_username, "/allow") is None
-        ):
-            return None
+    async def _is_group_admin(self, update: TelegramUpdate) -> bool:
+        """Check the real user in this supergroup, never a sender chat's compatibility identity."""
         identifier = user_id(update.message)
-        if identifier is None:
-            return None
+        if update.edited or update.chat_type != "supergroup" or identifier is None:
+            return False
+        return await self.actions.member_status(update.chat_id, identifier) in ADMIN_STATUSES
+
+    async def _admin_allow(self, update: TelegramUpdate) -> AppResponse | None:
+        """Restore access only in the administrator's own group."""
         try:
-            status = await self.actions.member_status(update.chat_id, identifier)
+            authorized = await self._is_group_admin(update)
         except TelegramError:
             return None
-        return await self.allow_command(update, global_cleanup=False) if status in ADMIN_STATUSES else None
+        return await self.allow_command(update, global_cleanup=False) if authorized else None
+
+    async def _admin_ban(self, update: TelegramUpdate) -> AppResponse | None:
+        """Limit an unlisted administrator's ban to the current group."""
+        return await self._ban_command(update, local_only=True)
+
+    async def ban_command(self, update: TelegramUpdate) -> AppResponse:
+        """Handle a listed reporter's ban of the sole joined account."""
+        return await self._ban_command(update, local_only=False) or AppResponse(200, "ban ignored")
+
+    async def _ban_command(self, update: TelegramUpdate, *, local_only: bool) -> AppResponse | None:
+        reply = _group_reply(update)
+        if update.edited or update.chat_type != "supergroup" or update.update_id is None or reply is None:
+            return None
+        notice, notice_id = reply
+        if notice_id >= update.message_id:
+            return None
+        member = single_joiner(notice, update)
+        if member is None:
+            return None
+        identifier, username = member
+        if identifier in {self.actions.bot_id, reporter_id(update)}:
+            return None
+        if local_only:
+            try:
+                authorized = await self._is_group_admin(update)
+            except TelegramError as error:
+                if error.retryable:
+                    # Retain the scope ceiling before an authority change can widen this retry.
+                    await self.store.save(
+                        (self.actions.bot_id, update.update_id),
+                        update.raw_json,
+                        int(time.time()),
+                        identifier,
+                        local_ban=True,
+                    )
+                raise
+            if not authorized:
+                return None
+        target = BanTarget(
+            update.chat_id, identifier, update.message_id, notice_id, username, join_notice=True, local_only=local_only
+        )
+        return await self.actions.delete_history_and_ban(target, update, subject_id=identifier)
 
     async def allow_command(self, update: TelegramUpdate, *, global_cleanup: bool = True) -> AppResponse:
         """Lift this account's ban in the current supergroup; a global allow also removes its blacklist rules."""
@@ -832,7 +892,7 @@ class Moderator:
         return (
             target is not None
             and matches_spam_pattern(target)
-            and self.reporting.denied((*self.command_plugins, *self.reply_plugins), update)
+            and self.reporting.denied((*self.source_plugins, *self.access_plugins, *self.reply_plugins), update)
         )
 
     async def matches_sticker(self, message: dict[str, object]) -> bool:

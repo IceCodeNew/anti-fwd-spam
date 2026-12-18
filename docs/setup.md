@@ -36,7 +36,7 @@ mise exec -- uv run pywrangler d1 migrations apply anti-fwd-spam-reports --remot
 
 ## Worker secrets
 
-Keep the bot token in the current shell only until webhook registration is complete. The reporting allowlist accepts user IDs and sender-chat IDs separated by commas. An empty allowlist disables direct report moderation and source registration; `/allow` recovery then remains available to the affected supergroup's owners and administrators.
+Keep the bot token in the current shell only until webhook registration is complete. The reporting allowlist accepts user IDs and sender-chat IDs separated by commas. An empty `REPORTER_IDS` disables direct moderation through reports and source registration. Supergroup owners and administrators can still use `/ban` and `/allow` in their own group. Neither command changes the shared blacklists in this case.
 
 First obtain trusted user IDs by privately messaging the new bot, then query updates:
 
@@ -114,4 +114,4 @@ The webhook response must contain `"ok":true` and `"result":true`. One bot token
 
 ## First verification
 
-Use a disposable group and a test account. Apply all D1 migrations before you run new Worker code. Verify an authorized report, a source message, an ordinary message, a join-profile decision, `/allow` recovery, an administrator-protection case, and a promotional sticker whose lettering reaches classification. Remove test blacklist entries and Telegram restrictions when you finish. For troubleshooting and false-positive recovery, see [Operations](operations.md).
+Use a disposable group and a test account. Apply all D1 migrations before you run new Worker code. Verify an authorized report, a source message, an ordinary message, a join-profile decision, a `/ban` on a join notice, `/allow` recovery, an administrator-protection case, and a promotional sticker whose lettering reaches classification. Remove test blacklist entries and Telegram restrictions when you finish. For troubleshooting and false-positive recovery, see [Operations](operations.md).

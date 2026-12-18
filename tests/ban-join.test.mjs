@@ -19,6 +19,14 @@ function command(sender = 11, text = '/ban', target = notice()) {
     entities: [{ type: 'bot_command', offset: 0, length: text.split(' ')[0].length }] } };
 }
 
+function asPhoto(m) {
+  m.photo = [{ file_id: 'photo', file_unique_id: 'unique', width: 80, height: 80 }];
+  m.caption = m.text;
+  m.caption_entities = m.entities;
+  delete m.text;
+  delete m.entities;
+}
+
 function send(update) {
   telegram.members.set(44, { status: 'member' });
   telegram.send(update.message.reply_to_message);
@@ -102,6 +110,27 @@ for (const [scenario, change] of [
   ['another bot', m => { m.text = '/ban@other_bot'; m.entities[0].length = m.text.length; }],
   ['argument', m => { m.text = '/ban 22'; }],
   ['argument mentioning the bot', m => { m.text = '/ban @test_gate_bot'; m.entities.push({ type: 'mention', offset: 5, length: 14 }); }],
+  ['punctuation after /ban in text', m => {
+    m.text = '/ban， @test_gate_bot';
+    m.entities.push({ type: 'mention', offset: 6, length: 14 });
+  }],
+  ['punctuation after /ban in a caption', m => {
+    m.text = '  /BaN!@test_gate_bot';
+    m.entities = [{ type: 'mention', offset: 7, length: 14 }];
+    asPhoto(m);
+  }],
+  ['bare caption', asPhoto],
+  ['caption mentioning the bot', m => {
+    m.text = '/ban @test_gate_bot';
+    m.entities.push({ type: 'mention', offset: 5, length: 14 });
+    asPhoto(m);
+  }],
+  ['unlisted caption addressed to another bot', m => {
+    m.from = member(33);
+    m.text = '/BAN@other_bot @test_gate_bot';
+    m.entities = [{ type: 'mention', offset: 15, length: 14 }];
+    asPhoto(m);
+  }],
   ['edited command', () => {}],
 ]) {
   test(`user: Given ${scenario}, When /ban arrives, Then it neither bans nor submits a report`, async () => {
@@ -132,6 +161,72 @@ test('user: Given an unlisted member, When /ban mentions the bot, Then only an o
   ordinary.message.from = member(33);
   assert.equal((await dispatch(ordinary)).status, 200);
   assert.deepEqual((await database.prepare('SELECT target_sender_id FROM pending_reviews').all()).results, [{ target_sender_id: 22 }]);
+});
+
+test('user: Given a /banner reply to a join notice, When a member mentions the bot, Then the report reaches review', async () => {
+  const update = command(33, '/banner @test_gate_bot');
+  update.message.entities.push({ type: 'mention', offset: 8, length: 14 });
+  send(update);
+  assert.equal((await dispatch(update)).status, 200);
+  assert.deepEqual((await database.prepare('SELECT target_sender_id FROM pending_reviews').all()).results, [{ target_sender_id: 44 }]);
+});
+
+test('user: Given an ordinary caption mentioning the bot, When a member replies to a join notice, Then the report reaches review', async () => {
+  const update = report(notice());
+  update.message.from = member(33);
+  asPhoto(update.message);
+  send(update);
+  assert.equal((await dispatch(update)).status, 200);
+  assert.deepEqual((await database.prepare('SELECT target_sender_id FROM pending_reviews').all()).results, [{ target_sender_id: 44 }]);
+});
+
+test('user: Given a failed admin lookup, When the issuer loses authority and later becomes listed, Then only a local ban can resume', async () => {
+  telegram.members.set(33, { status: 'administrator' });
+  const update = command(33);
+  send(update);
+  telegram.faults.set('getChatMember:33', busy);
+  assert.equal((await dispatch(update)).status, 503);
+  assert.equal(telegram.canJoin(22), true);
+  assert.equal(telegram.has(81), true);
+  assert.equal(await database.prepare('SELECT 1 FROM pending_reviews').first(), null);
+  telegram.faults.clear();
+  telegram.members.set(33, { status: 'member' });
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(telegram.canJoin(22), true);
+  assert.equal(telegram.has(81), true);
+  await setBindings({ REPORTER_IDS: '33' });
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(telegram.canJoin(22), false);
+  assert.equal(telegram.has(81), false);
+  assert.deepEqual(await blacklisted(), []);
+});
+
+for (const protectedJoiner of [false, true]) {
+  test(`user: Given a failed admin lookup, When the lookup recovers ${protectedJoiner ? 'after the joiner becomes an administrator' : 'with the issuer still an administrator'}, Then the local ban ${protectedJoiner ? 'is skipped' : 'resumes'}`, async () => {
+    telegram.members.set(33, { status: 'administrator' });
+    const update = command(33);
+    send(update);
+    telegram.faults.set('getChatMember:33', busy);
+    assert.equal((await dispatch(update)).status, 503);
+    assert.equal(telegram.canJoin(22), true);
+    assert.equal(telegram.has(81), true);
+    telegram.faults.clear();
+    if (protectedJoiner) telegram.members.set(22, { status: 'administrator' });
+    assert.equal((await dispatch(update)).status, 200);
+    assert.equal(telegram.canJoin(22), protectedJoiner);
+    assert.equal(telegram.has(81), protectedJoiner);
+    assert.deepEqual(await blacklisted(), []);
+  });
+}
+
+test('user: Given a failed admin lookup, When the notice names multiple members, Then no report is stored', async () => {
+  const update = command(33, '/ban', notice([member(22), member(44)]));
+  send(update);
+  telegram.faults.set('getChatMember:33', busy);
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(await database.prepare('SELECT 1 FROM reports').first(), null);
+  assert.equal(telegram.canJoin(22), true);
+  assert.equal(telegram.canJoin(44), true);
 });
 
 test('user: Given a temporary rejection, When the administrator loses access and later becomes listed, Then retry still bans locally only', async () => {
@@ -198,6 +293,37 @@ test('user: Given an unknown Telegram outcome, When /ban is redelivered, Then th
   assert.equal(telegram.has(81), true);
   assert.deepEqual(await blacklisted(), []);
 });
+
+for (const [sender, group, allower, becomesListed, banned] of [
+  [33, other, 55, false, true],
+  [33, other, 11, true, true],
+  [33, chat, 11, true, false],
+  [11, other, 11, false, false],
+]) {
+  test(`user: Given a ${sender === 33 ? 'local' : 'global'} ban and a newer /allow in ${group === chat ? 'the same' : 'another'} group, When ${becomesListed ? 'the issuer becomes listed' : 'delivery repeats'}, Then the ban ${banned ? 'resumes' : 'stops'}`, async () => {
+    telegram.members.set(33, { status: 'administrator' });
+    telegram.groups.set(other.id, new Map([[22, { status: 'kicked' }], [55, { status: 'administrator' }]]));
+    const update = command(sender);
+    send(update);
+    const history = message(79, 22);
+    telegram.send(history);
+    assert.equal((await dispatch({ update_id: 79, message: history })).status, 200);
+    telegram.faults.set('banChatMember:22', busy);
+    assert.equal((await dispatch(update)).status, 503);
+    telegram.faults.clear();
+    const allow = { update_id: 83, message: { ...message(83, allower), chat: group, text: '/allow 22',
+      entities: [{ type: 'bot_command', offset: 0, length: 6 }] } };
+    telegram.send(allow.message);
+    assert.equal(await (await dispatch(allow)).text(), 'allowed');
+    if (becomesListed) await setBindings({ REPORTER_IDS: '33' });
+    assert.equal((await dispatch(update)).status, 200);
+    assert.equal(telegram.canJoin(22), !banned);
+    assert.equal(telegram.has(81), !banned);
+    assert.equal(telegram.has(79), !banned);
+    if (group === other) assert.equal(telegram.canJoin(22, other.id), true);
+    assert.deepEqual(await blacklisted(), []);
+  });
+}
 
 test('user: Given a newer /allow for the joiner, When an older /ban resumes, Then it leaves access and the notice intact', async () => {
   const update = command();

@@ -36,7 +36,7 @@ mise exec -- uv run pywrangler d1 migrations apply anti-fwd-spam-reports --remot
 
 ## Worker secrets
 
-Keep the bot token in the current shell only until webhook registration is complete. The reporting allowlist accepts user IDs and sender-chat IDs separated by commas. An empty allowlist disables direct report moderation and source registration; `/allow` recovery then remains available to the affected supergroup's owners and administrators.
+Keep the bot token in the current shell only until webhook registration is complete. The reporting allowlist accepts user IDs and sender-chat IDs separated by commas. An empty `REPORTER_IDS` disables direct moderation through reports and source registration. Supergroup owners and administrators can still use `/ban` and `/allow` in their own group. Neither command changes the shared blacklists in this case.
 
 First obtain trusted user IDs by privately messaging the new bot, then query updates:
 

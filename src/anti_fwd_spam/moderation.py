@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import time
 from dataclasses import replace
 from http import HTTPStatus
@@ -254,11 +255,11 @@ class Moderator:
         target = reply_target(update.message)
         if target is None or not mentions_bot(update.message, self.bot_username):
             return False
-        text = update.message.get("text")
-        if "new_chat_members" in target and isinstance(text, str):
-            tokens = text.split(maxsplit=1)
-            if tokens and tokens[0].partition("@")[0].casefold() == "/ban":
-                return False
+        if "new_chat_members" in target and any(
+            isinstance(text, str) and re.match(r"\s*/(?i:ban)(?![a-zA-Z0-9_])", text)
+            for text in (update.message.get("text"), update.message.get("caption"))
+        ):
+            return False
         return command_argument(update.message, self.bot_username, "/ban") is None
 
     async def process(self, content_type: str | None, body: bytes) -> AppResponse:
@@ -438,22 +439,41 @@ class Moderator:
 
     async def _admin_ban(self, update: TelegramUpdate) -> AppResponse | None:
         """Limit an unlisted administrator's ban to the current group."""
-        return await self.ban_command(update, local_only=True) if await self._is_group_admin(update) else None
+        return await self._ban_command(update, local_only=True)
 
-    async def ban_command(self, update: TelegramUpdate, *, local_only: bool = False) -> AppResponse:
-        """Ban the sole joined account, using its ID for both moderation and recovery fences."""
+    async def ban_command(self, update: TelegramUpdate) -> AppResponse:
+        """Handle a listed reporter's ban of the sole joined account."""
+        return await self._ban_command(update, local_only=False) or AppResponse(200, "ban ignored")
+
+    async def _ban_command(self, update: TelegramUpdate, *, local_only: bool) -> AppResponse | None:
         reply = _group_reply(update)
-        if update.edited or update.chat_type != "supergroup" or reply is None:
-            return AppResponse(200, "ban ignored")
+        if update.edited or update.chat_type != "supergroup" or update.update_id is None or reply is None:
+            return None
         notice, notice_id = reply
         if notice_id >= update.message_id:
-            return AppResponse(200, "ban ignored")
+            return None
         member = single_joiner(notice, update)
         if member is None:
-            return AppResponse(200, "ban ignored")
+            return None
         identifier, username = member
         if identifier in {self.actions.bot_id, reporter_id(update)}:
-            return AppResponse(200, "ban ignored")
+            return None
+        if local_only:
+            try:
+                authorized = await self._is_group_admin(update)
+            except TelegramError as error:
+                if error.retryable:
+                    # Retain the scope ceiling before an authority change can widen this retry.
+                    await self.store.save(
+                        (self.actions.bot_id, update.update_id),
+                        update.raw_json,
+                        int(time.time()),
+                        identifier,
+                        local_ban=True,
+                    )
+                raise
+            if not authorized:
+                return None
         target = BanTarget(
             update.chat_id, identifier, update.message_id, notice_id, username, join_notice=True, local_only=local_only
         )

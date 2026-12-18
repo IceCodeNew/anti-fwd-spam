@@ -260,7 +260,9 @@ class Moderator:
             for text in (update.message.get("text"), update.message.get("caption"))
         ):
             return False
-        return command_argument(update.message, self.bot_username, "/ban") is None
+        return (
+            not self.reporting.authorized(update) or command_argument(update.message, self.bot_username, "/ban") is None
+        )
 
     async def process(self, content_type: str | None, body: bytes) -> AppResponse:
         """Parse an authenticated update and apply its moderation policy."""

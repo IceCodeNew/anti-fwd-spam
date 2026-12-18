@@ -98,7 +98,7 @@ DELETE FROM blacklisted_stickers
 WHERE bot_id = 123456789 AND file_unique_id = 'example_unique_id';
 ```
 
-Manual database removal affects future filtering. Lift an existing Telegram restriction separately. `/allow` handles account-ban and mute recovery together with list removal; confirmed recovery is not repeated during cleanup retries. If the command reports uncertain recovery, inspect membership and permissions before you send a new command. The old request will not blindly repeat a permission-changing operation. Keep member information private when you view or export D1 data.
+Manual database removal affects future filtering. Lift an existing Telegram restriction separately. Only a listed reporter's `/allow` also removes account and source blacklist entries. Cleanup retries never repeat a confirmed recovery. If the command reports uncertain recovery, inspect membership and permissions before you send a new command. The old request will not blindly repeat a permission-changing operation. Keep member information private when you view or export D1 data.
 
 ## Delivery and troubleshooting
 

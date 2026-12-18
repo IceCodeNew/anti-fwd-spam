@@ -114,4 +114,4 @@ The webhook response must contain `"ok":true` and `"result":true`. One bot token
 
 ## First verification
 
-Use a disposable group and a test account. Apply all D1 migrations before you run new Worker code. Verify an authorized report, a source message, an ordinary message, a join-profile decision, `/allow` recovery, an administrator-protection case, and a promotional sticker whose lettering reaches classification. Remove test blacklist entries and Telegram restrictions when you finish. For troubleshooting and false-positive recovery, see [Operations](operations.md).
+Use a disposable group and a test account. Apply all D1 migrations before you run new Worker code. Verify an authorized report, a source message, an ordinary message, a join-profile decision, a `/ban` on a join notice, `/allow` recovery, an administrator-protection case, and a promotional sticker whose lettering reaches classification. Remove test blacklist entries and Telegram restrictions when you finish. For troubleshooting and false-positive recovery, see [Operations](operations.md).

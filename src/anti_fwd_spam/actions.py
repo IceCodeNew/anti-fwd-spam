@@ -87,6 +87,8 @@ class BanTarget:
     before_message_id: int
     message_id: int | None = None
     username: str | None = None
+    join_notice: bool = False
+    local_only: bool = False
 
 
 class Actions:
@@ -314,7 +316,7 @@ class Actions:
         if update.update_id is None:
             return AppResponse(400, "invalid moderation update")
         key = (self.bot_id, update.update_id)
-        saved = await self.store.save(key, update.raw_json, int(time.time()), subject_id)
+        saved = await self.store.save(key, update.raw_json, int(time.time()), subject_id, local_ban=target.local_only)
         if saved.status is not None:
             return AppResponse(
                 saved.status,
@@ -351,10 +353,10 @@ class Actions:
         response = await self._resume_ban(target, report_key, saved, subject_id, can_act=can_act)
         if response is None:
             # No account to ban, or a protected administrator: only an explicit report target remains.
-            if target.message_id is None:
+            if target.message_id is None or target.join_notice:
                 return AppResponse(200, "account moderation skipped; protected administrator")
             response = AppResponse(200, "ban skipped")
-        if response.needs_confirmation:
+        if response.needs_confirmation or (target.join_notice and not response.sender_banned):
             return response
         if not await self._may_ban(identifier, report_key[1], can_act):
             return AppResponse(200, "moderation cancelled")
@@ -366,9 +368,10 @@ class Actions:
         if response.target_removed:
             await self.store.remember_moderation(*report_key, response.body, subject_id)
         if identifier is not None and response.sender_banned:
-            await self.store.blacklist_user(
-                self.bot_id, identifier, int(time.time()), update_id=report_key[1], username=target.username
-            )
+            if not target.local_only and not saved.local_ban:
+                await self.store.blacklist_user(
+                    self.bot_id, identifier, int(time.time()), update_id=report_key[1], username=target.username
+                )
             if response.status == HTTPStatus.OK and await self._may_ban(identifier, report_key[1], can_act):
                 response = await self._remove_recent_history(chat_id, identifier, target.before_message_id, response)
         return response

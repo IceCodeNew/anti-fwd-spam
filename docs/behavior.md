@@ -10,6 +10,7 @@ A reporting identity is either a configured user ID or a configured sender-chat 
 
 - A listed `/bs` command is handled before automatic filtering. `/bs @username` registers the named source without immediately moderating a reply target. A bare `/bs` reply registers the target's inline bot, or its actual bot sender when there is no inline bot. Registration must succeed before the target and the registered source receive Action 2. The guest caller is not a source or a moderation target. Sticker registration and target validation apply.
 - A listed `/allow @username` or `/allow <account ID>` in a supergroup removes the selected account from this bot's account blacklist and from the shared source blacklist, and restores its access there. A kicked account is unbanned. A restricted member's personal restrictions are lifted without changing group-wide defaults. Telegram restoration confirmation precedes blacklist removal. An `/allow` issued by an owner or administrator of that supergroup restores access there only. The allow decision is recorded the same way, but the account and source blacklist entries remain. The account is still moderated on sight everywhere else. Only a listed reporter's `/allow` removes those entries. Ordinary members, administrators, other groups' bans and restrictions, other bots' account entries, and sticker lists are unchanged. Recorded usernames are checked against the account's current profile before the first resolution, then stay pinned on retry; unresolved, renamed or ambiguous identities require the numeric ID. `/allow` may be issued by the same configured reporting identities as `/bs`, or, with the narrower effect above, by an owner or administrator of the supergroup where it is issued. Administrator status alone never authorizes `/bs`. Edited, private-chat and basic-group forms do not change state.
+- In a supergroup, a listed reporter, owner or administrator can reply `/ban` or `/ban@bot_username` to a [single-member join notice](#joining-accounts). Listed identities take precedence, including administrators. Their confirmed bans add the account to this bot's blacklist across groups. Other owners and administrators can ban only in their own supergroup. A local ban stays local on retry, even if the issuer later joins `REPORTER_IDS`. Neither form registers a source. A `/ban` that is not a reply to a valid single-member notice in the same supergroup, carries an argument, is an edited or forwarded form, arrives in a private chat or basic group, or targets the bot, a protected owner or administrator, or the issuer's own account never bans a member.
 - An unlisted bare `/bs` reply to a valid group target records evidence and queues the report for external review, but does not register a source or punish an account.
 - An unlisted reply that mentions the bot records evidence, queues the report for external review, and ends routing.
 - An explicit unlisted `/bs` argument continues through ordinary filtering instead of registering a source.
@@ -21,7 +22,7 @@ A reporting identity is either a configured user ID or a configured sender-chat 
 For a new group message, processing follows this order:
 
 1. Validate the update and the authenticated webhook request.
-2. Dispatch authorized commands before automatic filtering.
+2. Dispatch authorized commands (`/ban`, `/allow`, and, for listed reporters, `/bs`) before automatic filtering.
 3. Route a join notice to independent checks of its new members, rather than to its inviter.
 4. For other messages, match explicit source identities and account blacklists.
 5. Index an eligible message for possible later history cleanup, then apply reply reports and remaining command handling.
@@ -32,7 +33,8 @@ For a new group message, processing follows this order:
 ```mermaid
 flowchart TD
     A[Authenticated Telegram update] --> B{Supported command?}
-    B -->|Listed /bs or /allow| C[Authorize and handle command]
+    B -->|Listed /bs, /ban or /allow| C[Handle command with reporter privileges]
+    B -->|Unlisted supergroup owner or administrator using /ban or /allow| C2[Change access in this supergroup only]
     B -->|No| D{Group message?}
     D -->|No| E[Ignore, except commands]
     D -->|Yes| S{New members notice?}
@@ -102,7 +104,7 @@ Group owners, administrators, and messages sent as a group's anonymous identity 
 
 ### Action 2: ban an account and clean eligible history
 
-Trusted reply reports, explicit source reports, and matching joined accounts use Action 2. The bot bans the selected account when allowed, prevents rejoining, and removes eligible indexed messages in that group. A reported target message is deleted independently of the ban result when Telegram permits it. Confirmed bans add the account to the bot-scoped account blacklist.
+Trusted reply reports, explicit source reports, matching joined accounts, and `/ban` notices use Action 2. The bot bans the selected account when allowed, prevents rejoining, and removes eligible indexed messages in that group. A reported target message is deleted independently of the ban result when Telegram permits it. Confirmed bans add the account to the bot-scoped account blacklist.
 
 Action 2 never treats the source bot as the sender's history unless the command explicitly reports both accounts. Target administrators remain protected from automatic bans and history cleanup.
 
@@ -112,7 +114,7 @@ A new `new_chat_members` service notice in a supergroup checks each joined accou
 
 Account blacklists and registered bot sources apply to joined accounts even before they speak. Otherwise, the bot checks a human joiner's own bounded nickname and available biography against the profile-safe local rules. When configured, it also checks them against a separate model profile-advertising scope. A nickname or biography that clearly solicits services, goods, sexual offers, cryptocurrency trades, or recruitment can be sufficient without an authored message. Isolated keywords, emoji, student identities, ordinary self-description, warnings, fictional dialogue, or advertisements in linked targets alone are insufficient. Research, analysis, warnings, and reports about an offer do not establish that the member is making that offer. Unknown profile fields are not evidence of spam. Unlisted bots do not enter profile classification.
 
-A match permanently bans only that joined account, prevents rejoining, and records the confirmed ban in the bot-scoped account blacklist. It also removes the shared join notice and cleans eligible indexed history of that account, not the inviter. Normal co-joiners stay in the group; administrators and owners remain protected. A confirmed ban is not repeated when notice deletion needs retry. Each member has an independent durable task and moderation subject, so one failed lookup, decision, or action does not overwrite another's progress.
+A match permanently bans only that joined account, prevents rejoining, and records the confirmed ban in the bot-scoped account blacklist. An operator can instead ban a joiner immediately by replying `/ban` to the single-member notice (see Authorization). It also removes the shared join notice and cleans eligible indexed history of that account, not the inviter. Normal co-joiners stay in the group; administrators and owners remain protected. A confirmed ban is not repeated when notice deletion needs retry. Each member has an independent durable task and moderation subject, so one failed lookup, decision, or action does not overwrite another's progress.
 
 ## Member maturity
 

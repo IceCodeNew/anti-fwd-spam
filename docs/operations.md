@@ -72,6 +72,8 @@ Samples drive no moderation. An agent can study them alongside judged queue entr
 
 Ordinary message filtering deletes the triggering message and can permanently mute a human sender without adding an account blacklist entry. Join-profile filtering instead permanently bans the matched new member and deletes the join notice, recording the confirmed account ban. Administrators and group owners are protected. Deleted messages cannot be restored.
 
+To remove a member who just joined, reply `/ban` to the supergroup join notice that names them. A listed reporter's ban records the account across groups; an owner or administrator who is not listed bans only in that supergroup.
+
 To undo an account ban or permanent mute, use an identity in `REPORTER_IDS`, or an owner or administrator of the affected supergroup, to send `/allow @username` or `/allow <account ID>` in that supergroup. Known usernames are retained on confirmed account bans and checked against that account's current numeric profile. Prefer the numeric ID for entries without a stored username, renamed or ambiguous accounts, or when Telegram cannot resolve the identity. A reporter-issued command removes this bot's account entry and the matching shared source entry. An administrator-issued command leaves both entries in place. Either form unbans a kicked account or lifts a restricted member's personal restrictions in the current group. It does not automatically add a removed account back or change group-wide default permissions. It does not affect other groups' bans and restrictions, other bots' account entries, or sticker lists. This is not a lasting exemption from future advertisements or new reports.
 
 Inspect D1 in the Cloudflare dashboard. Replace the example IDs with the moderation bot ID and the value from your database:
@@ -111,7 +113,7 @@ curl --silent --show-error --fail-with-body \
 
 | Symptom | Check |
 | --- | --- |
-| Reports, `/bs`, or `/allow` do nothing | Check the sending identity, `REPORTER_IDS`, and `BOT_USERNAME`. |
+| Reports, `/bs`, `/ban`, or `/allow` do nothing | Check the sending identity, `REPORTER_IDS`, and `BOT_USERNAME`. |
 | Webhook returns `401` | Confirm the saved and registered `TELEGRAM_WEBHOOK_SECRET` match. |
 | Webhook returns `404` | Use the deployed URL ending in `/webhook`. |
 | Deletion, mute, or ban fails | Check bot administrator permissions and target protection. |

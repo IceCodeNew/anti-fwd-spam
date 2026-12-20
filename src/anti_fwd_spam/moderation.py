@@ -370,6 +370,26 @@ class Moderator:
                 response = source_response
         return response
 
+    async def _protected_handle_command(self, update: TelegramUpdate, handle: str | None) -> AppResponse | None:
+        """Refuse to blacklist this bot's handle or the issuer's own handle."""
+        if handle is None:
+            return None
+        sender = update.message.get("sender_chat") or update.message.get("from")
+        issuer_name = sender.get("username") if isinstance(sender, dict) else None
+        if handle == self.bot_username.casefold():
+            return await self._finish_command(
+                update,
+                "This bot's own handle cannot be registered.",
+                AppResponse(200, "command ignored"),
+            )
+        if isinstance(issuer_name, str) and handle == issuer_name.casefold():
+            return await self._finish_command(
+                update,
+                "Your own account cannot be registered as a source.",
+                AppResponse(200, "command ignored"),
+            )
+        return None
+
     async def _own_source_command(
         self,
         update: TelegramUpdate,
@@ -392,21 +412,6 @@ class Moderator:
                 AppResponse(200, "command ignored"),
             )
         if not reply_report and identity is None and argument:
-            handle = mention_handle_argument(argument)
-            sender = update.message.get("sender_chat") or update.message.get("from")
-            issuer_name = sender.get("username") if isinstance(sender, dict) else None
-            if handle is not None and handle == self.bot_username.casefold():
-                return await self._finish_command(
-                    update,
-                    "This bot's own handle cannot be registered.",
-                    AppResponse(200, "command ignored"),
-                )
-            if handle is not None and isinstance(issuer_name, str) and handle == issuer_name.casefold():
-                return await self._finish_command(
-                    update,
-                    "Your own account cannot be registered as a source.",
-                    AppResponse(200, "command ignored"),
-                )
             resolved = await resolve_source(self.fetcher, self.config.bot_token, argument.removeprefix("@"))
             if resolved is not None and resolved == issuer:
                 return await self._finish_command(
@@ -427,15 +432,19 @@ class Moderator:
             return AppResponse(400, "invalid command")
         set_name = sticker_set_name(target) if reply_report and target is not None else sticker_set_argument(argument)
         identity = set_name or (sticker_unique_id(target) if reply_report and target is not None else None)
-        ignored = await self._own_source_command(
+        handle = mention_handle_argument(argument) if not reply_report and identity is None else None
+        ignored = await self._protected_handle_command(update, handle) or await self._own_source_command(
             update, argument=argument, reply_report=reply_report, target=target, identity=identity
         )
         if ignored is not None:
             return ignored
-        handle = mention_handle_argument(argument) if not reply_report and identity is None else None
-        replies = await self._register_named(
-            update, update.update_id, identity=identity, set_name=set_name, handle=handle
-        )
+        replies = []
+        if identity is not None:
+            replies.append(
+                await self._register_sticker(update, update.update_id, identity, whole_set=set_name is not None)
+            )
+        if handle is not None:
+            replies.append(await self._register_mention_handle(update, update.update_id, handle))
         username = argument.removeprefix("@")
         source = replied_source(update.message) if reply_report else username
         identifier = (
@@ -463,29 +472,20 @@ class Moderator:
             reply += "\nBan result is uncertain; check membership before submitting a new report."
         return await self._finish_command(update, reply, response)
 
-    async def _register_named(
-        self,
-        update: TelegramUpdate,
-        update_id: int,
-        *,
-        identity: str | None,
-        set_name: str | None,
-        handle: str | None,
-    ) -> list[str]:
-        """Persist sticker and mention-handle registrations with their command evidence."""
-        if identity is None and handle is None:
-            return []
+    async def _register_sticker(self, update: TelegramUpdate, update_id: int, identity: str, *, whole_set: bool) -> str:
+        """Persist one sticker or whole-set registration with its command evidence."""
         now = int(time.time())
         await self.store.save((self.actions.bot_id, update_id), update.raw_json, now, 0)
-        replies = []
-        if identity is not None:
-            await self.store.add_sticker(self.actions.bot_id, identity, now, whole_set=set_name is not None)
-            label = "Sticker set" if set_name is not None else "Sticker"
-            replies.append(f"{label} saved in D1: {identity}")
-        if handle is not None:
-            await self.store.add_mention_handle(self.actions.bot_id, handle, now)
-            replies.append(f"Mention handle saved in D1: @{handle}")
-        return replies
+        await self.store.add_sticker(self.actions.bot_id, identity, now, whole_set=whole_set)
+        label = "Sticker set" if whole_set else "Sticker"
+        return f"{label} saved in D1: {identity}"
+
+    async def _register_mention_handle(self, update: TelegramUpdate, update_id: int, handle: str) -> str:
+        """Persist one mention-handle registration with its command evidence."""
+        now = int(time.time())
+        await self.store.save((self.actions.bot_id, update_id), update.raw_json, now, 0)
+        await self.store.add_mention_handle(self.actions.bot_id, handle, now)
+        return f"Mention handle saved in D1: @{handle}"
 
     async def _is_group_admin(self, update: TelegramUpdate) -> bool:
         """Check the real user in this supergroup, never a sender chat's compatibility identity."""

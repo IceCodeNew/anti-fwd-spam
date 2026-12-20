@@ -107,6 +107,20 @@ class MentionHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._deliver(command_update(700, 96, "/bs @renamed_watch")), 200)
         self.assertEqual(await self._handles(), ["renamed_watch"])
 
+    async def test_unresolvable_handle_reply_says_source_was_not_saved(self) -> None:
+        self.telegram.messages.add(96)
+        self.assertEqual(await self._deliver(command_update(700, 96, "/bs @renamed_watch")), 200)
+        sent = [str(call["text"]) for call in self.telegram.calls_named("sendMessage")]
+        self.assertEqual(
+            sent,
+            [
+                (
+                    "Mention handle saved in D1: @renamed_watch\n"
+                    "Could not resolve the source; only the mention handle was saved."
+                )
+            ],
+        )
+
     async def test_unlisted_bs_does_not_register(self) -> None:
         self.telegram.messages.add(96)
         self.assertEqual(await self._deliver(command_update(700, 96, f"/bs @{HANDLE}", sender=42)), 200)

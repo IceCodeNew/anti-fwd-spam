@@ -103,6 +103,14 @@ def mention_handle_argument(argument: str) -> str | None:
     return argument[1:].casefold() if MENTION_HANDLE_RE.fullmatch(argument) else None
 
 
+def _source_reply(identifier: int | None, username: str, *, handle_saved: bool) -> str | None:
+    """Report a missing source next to a saved handle, so a partial /bs does not read as complete."""
+    if identifier is not None:
+        label = f": @{username}" if username else ""
+        return f"Source saved in D1{label}\nID: {identifier}"
+    return "Could not resolve the source; only the mention handle was saved." if handle_saved else None
+
+
 def _group_reply(update: TelegramUpdate) -> tuple[dict[str, object], int] | None:
     """Validate a group-local reply before recording sources or punishing accounts."""
     target = reply_target(update.message)
@@ -385,7 +393,7 @@ class Moderator:
         if isinstance(issuer_name, str) and handle == issuer_name.casefold():
             return await self._finish_command(
                 update,
-                "Your own account cannot be registered as a source.",
+                "Your own handle cannot be registered.",
                 AppResponse(200, "command ignored"),
             )
         return None
@@ -454,9 +462,8 @@ class Moderator:
             if reply_report or identity is None
             else None
         )
-        if identifier is not None:
-            label = f": @{username}" if username else ""
-            replies.append(f"Source saved in D1{label}\nID: {identifier}")
+        if (source_reply := _source_reply(identifier, username, handle_saved=handle is not None)) is not None:
+            replies.append(source_reply)
         reply = "\n".join(replies) or (
             "Could not resolve the source. Use /bs @username or /bs https://t.me/addstickers/<set_name>, "
             "or reply to a sticker or inline bot message with /bs. "

@@ -138,6 +138,27 @@ class MentionHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.telegram.calls_named("deleteMessage")), 1)
         self.assertEqual(len(self.telegram.calls_named("restrictChatMember")), 1)
 
+    async def test_four_character_handle_blocks_external_reply_promotion(self) -> None:
+        self.telegram.messages.update({96, 97})
+        self.assertEqual(await self._deliver(command_update(700, 96, "/bs @nndj")), 200)
+        self.assertEqual(await self._handles(), ["nndj"])
+        update = mention_update(710, 97, caption=True, handle="nndj")
+        message = update["message"]
+        assert isinstance(message, dict)
+        message["external_reply"] = {
+            "origin": {
+                "type": "channel",
+                "chat": {"id": -100777, "type": "channel", "title": "Daily notes"},
+                "message_id": 1,
+                "date": NOW,
+            },
+        }
+        self.assertEqual(await self._deliver(update), 200)
+        deleted = [call["message_id"] for call in self.telegram.calls_named("deleteMessage")]
+        self.assertIn(97, deleted)
+        restricts = self.telegram.calls_named("restrictChatMember")
+        self.assertEqual([call["user_id"] for call in restricts], [42])
+
     async def test_established_member_is_not_auto_muted(self) -> None:
         await self.store.add_mention_handle(BOT_ID, HANDLE, NOW)
         await (

@@ -94,7 +94,8 @@ def _mention_usernames(message: dict[str, object]) -> frozenset[str]:
     return frozenset(usernames)
 
 
-MENTION_HANDLE_RE = re.compile(r"@[A-Za-z0-9_]{5,32}\Z")
+# Collectible usernames auctioned on Fragment can be four characters, below the regular five-character minimum.
+MENTION_HANDLE_RE = re.compile(r"@[A-Za-z0-9_]{4,32}\Z")
 
 
 def mention_handle_argument(argument: str) -> str | None:

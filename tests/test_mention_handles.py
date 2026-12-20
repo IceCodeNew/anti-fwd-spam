@@ -173,6 +173,30 @@ class MentionHandleTests(unittest.IsolatedAsyncioTestCase):
         restricts = self.telegram.calls_named("restrictChatMember")
         self.assertEqual([call["user_id"] for call in restricts], [42])
 
+    async def test_text_mention_of_listed_handle_is_deleted_and_muted(self) -> None:
+        await self.store.add_mention_handle(BOT_ID, HANDLE, NOW)
+        self.telegram.messages.add(97)
+        update = mention_update(710, 97, entity=False)
+        message = update["message"]
+        assert isinstance(message, dict)
+        message["entities"] = [
+            {
+                "type": "text_mention",
+                "offset": 0,
+                "length": 3,
+                "user": {"id": 777, "is_bot": False, "first_name": "Drama", "username": HANDLE},
+            }
+        ]
+        self.assertEqual(await self._deliver(update), 200)
+        self.assertEqual([call["user_id"] for call in self.telegram.calls_named("restrictChatMember")], [42])
+
+    async def test_unavailable_handle_list_leaves_message_for_retry(self) -> None:
+        await self.database.prepare("DROP TABLE blacklisted_mention_handles").run()
+        self.telegram.messages.add(97)
+        self.assertEqual(await self._deliver(mention_update(710, 97)), 503)
+        self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
+        self.assertEqual(self.telegram.calls_named("restrictChatMember"), [])
+
     async def test_established_member_is_not_auto_muted(self) -> None:
         await self.store.add_mention_handle(BOT_ID, HANDLE, NOW)
         await (

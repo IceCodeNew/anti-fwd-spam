@@ -2144,5 +2144,38 @@
     "category": "doxxing-lure",
     "spam": false,
     "message": {"from": {"first_name": "Member"}, "text": "我把上次拍的照片发在这上面了 https://example.com/album"}
+  },
+  {
+    "name": "external-quote-earnings-brag-trivial-text",
+    "category": "quoted-amplification",
+    "spam": true,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "卧槽太爽了操逼赚钱8000一单"}, "text": "g"},
+    "source": {
+      "date": "2026-12-20",
+      "kind": "synthetic boundary control",
+      "notes": "Desensitized shape of an escaped sample: trivial text imports an external profanity-wrapped per-order earnings brag with no recruitment verb."
+    }
+  },
+  {
+    "name": "external-quote-salary-trivial-text",
+    "category": "quoted-amplification",
+    "spam": false,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "这个月工资到账9000，开心"}, "text": "g"},
+    "source": {
+      "date": "2026-12-20",
+      "kind": "synthetic boundary control",
+      "notes": "Personal salary record in external quote."
+    }
+  },
+  {
+    "name": "external-quote-game-earnings-trivial-text",
+    "category": "quoted-amplification",
+    "spam": false,
+    "message": {"external_reply": {"origin": {"sender_user_name": "hidden-sender", "type": "hidden_user"}}, "from": {"first_name": "Member"}, "quote": {"text": "游戏里一单赚了9000金币，太爽了"}, "text": "g"},
+    "source": {
+      "date": "2026-12-20",
+      "kind": "synthetic boundary control",
+      "notes": "Game earnings in external quote."
+    }
   }
 ]

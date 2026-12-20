@@ -75,6 +75,12 @@ def mention_username(text: object, entity: dict[str, object]) -> str | None:
 
 def mentions_bot(message: dict[str, object], bot_username: str) -> bool:
     """Compare usernames from Telegram mention entities, ignoring case."""
+    return bot_username.casefold() in _mention_usernames(message)
+
+
+def _mention_usernames(message: dict[str, object]) -> frozenset[str]:
+    """Collect lowercase usernames from authored text and caption mention entities only."""
+    usernames = set()
     for text_field, entity_field in (("text", "entities"), ("caption", "caption_entities")):
         entities = message.get(entity_field)
         if not isinstance(entities, list):
@@ -83,9 +89,17 @@ def mentions_bot(message: dict[str, object], bot_username: str) -> bool:
             if not isinstance(entity, dict):
                 continue
             username = mention_username(message.get(text_field), entity)
-            if username is not None and username.casefold() == bot_username.casefold():
-                return True
-    return False
+            if username is not None:
+                usernames.add(username.casefold())
+    return frozenset(usernames)
+
+
+MENTION_HANDLE_RE = re.compile(r"@[A-Za-z0-9_]{5,32}\Z")
+
+
+def mention_handle_argument(argument: str) -> str | None:
+    """Read one complete @handle argument as its lowercase blacklist key."""
+    return argument[1:].casefold() if MENTION_HANDLE_RE.fullmatch(argument) else None
 
 
 def _group_reply(update: TelegramUpdate) -> tuple[dict[str, object], int] | None:
@@ -377,6 +391,21 @@ class Moderator:
                 AppResponse(200, "command ignored"),
             )
         if not reply_report and identity is None and argument:
+            handle = mention_handle_argument(argument)
+            sender = update.message.get("sender_chat") or update.message.get("from")
+            issuer_name = sender.get("username") if isinstance(sender, dict) else None
+            if handle is not None and handle == self.bot_username.casefold():
+                return await self._finish_command(
+                    update,
+                    "This bot's own handle cannot be registered.",
+                    AppResponse(200, "command ignored"),
+                )
+            if handle is not None and isinstance(issuer_name, str) and handle == issuer_name.casefold():
+                return await self._finish_command(
+                    update,
+                    "Your own account cannot be registered as a source.",
+                    AppResponse(200, "command ignored"),
+                )
             resolved = await resolve_source(self.fetcher, self.config.bot_token, argument.removeprefix("@"))
             if resolved is not None and resolved == issuer:
                 return await self._finish_command(
@@ -402,17 +431,16 @@ class Moderator:
         )
         if ignored is not None:
             return ignored
-        replies = []
-        if identity is not None:
-            now = int(time.time())
-            await self.store.save((self.actions.bot_id, update.update_id), update.raw_json, now, 0)
-            await self.store.add_sticker(self.actions.bot_id, identity, now, whole_set=set_name is not None)
-            label = "Sticker set" if set_name is not None else "Sticker"
-            replies.append(f"{label} saved in D1: {identity}")
+        handle = mention_handle_argument(argument) if not reply_report and identity is None else None
+        replies = await self._register_named(
+            update, update.update_id, identity=identity, set_name=set_name, handle=handle
+        )
         username = argument.removeprefix("@")
         source = replied_source(update.message) if reply_report else username
         identifier = (
-            await self._register_source(update.update_id, update.raw_json, source, evidence_saved=identity is not None)
+            await self._register_source(
+                update.update_id, update.raw_json, source, evidence_saved=identity is not None or handle is not None
+            )
             if reply_report or identity is None
             else None
         )
@@ -433,6 +461,30 @@ class Moderator:
         if response.needs_confirmation:
             reply += "\nBan result is uncertain; check membership before submitting a new report."
         return await self._finish_command(update, reply, response)
+
+    async def _register_named(
+        self,
+        update: TelegramUpdate,
+        update_id: int,
+        *,
+        identity: str | None,
+        set_name: str | None,
+        handle: str | None,
+    ) -> list[str]:
+        """Persist sticker and mention-handle registrations with their command evidence."""
+        if identity is None and handle is None:
+            return []
+        now = int(time.time())
+        await self.store.save((self.actions.bot_id, update_id), update.raw_json, now, 0)
+        replies = []
+        if identity is not None:
+            await self.store.add_sticker(self.actions.bot_id, identity, now, whole_set=set_name is not None)
+            label = "Sticker set" if set_name is not None else "Sticker"
+            replies.append(f"{label} saved in D1: {identity}")
+        if handle is not None:
+            await self.store.add_mention_handle(self.actions.bot_id, handle, now)
+            replies.append(f"Mention handle saved in D1: @{handle}")
+        return replies
 
     async def _is_group_admin(self, update: TelegramUpdate) -> bool:
         """Check the real user in this supergroup, never a sender chat's compatibility identity."""
@@ -905,6 +957,20 @@ class Moderator:
         unique_id = sticker_unique_id(message)
         return unique_id is not None and await self.store.is_sticker_blacklisted(self.actions.bot_id, unique_id)
 
+    async def _local_match(self, message: dict[str, object]) -> bool:
+        """Combine authored regexes with the mention-handle blacklist."""
+        pattern_match = matches_spam_pattern(message)
+        if pattern_match and only_mentions_bot(message, self.bot_username):
+            # A sole mention of this bot is a report summon, so the mention-only
+            # template must not punish it; every other match still applies.
+            pattern_match = matches_spam_pattern(message, mention_template=False)
+        return pattern_match or await self._matches_mention_handle(message)
+
+    async def _matches_mention_handle(self, message: dict[str, object]) -> bool:
+        """Check authored mention entities against the handle blacklist, without a list cache."""
+        handles = _mention_usernames(message) - {self.bot_username.casefold()}
+        return bool(handles) and bool(await self.store.matching_mention_handles(self.actions.bot_id, handles))
+
     async def delete_current(self, update: TelegramUpdate, *, mute: bool = True) -> AppResponse:
         """Fence immediate deletion and muting after a later account recovery."""
         identifier = user_id(update.message, include_bots=True)
@@ -939,18 +1005,17 @@ class Moderator:
         sender = message.get("from")
         bot_sender = isinstance(sender, dict) and sender.get("is_bot") is True and "sender_chat" not in message
         identifier = user_id(message, include_bots=True)
-        pattern_match = matches_spam_pattern(message)
-        if pattern_match and only_mentions_bot(message, self.bot_username):
-            # A sole mention of this bot is a report summon, so the mention-only
-            # template must not punish it; every other match still applies.
-            pattern_match = matches_spam_pattern(message, mention_template=False)
+        try:
+            local_match = await self._local_match(message)
+        except EvidenceError:
+            return AppResponse(503, "mention handle list unavailable; retry pending")
         established = (
             identifier is not None
             and not bot_sender
-            and (pattern_match or (update.edited and not referenced))
+            and (local_match or (update.edited and not referenced))
             and await self.store.is_established(self.actions.bot_id, update.chat_id, identifier)
         )
-        spam = pattern_match and not established
+        spam = local_match and not established
         if not spam and (not referenced or bot_sender):
             try:
                 spam = await self.matches_sticker(message)

@@ -6,7 +6,7 @@ This page covers routine moderation, false-positive recovery, troubleshooting, a
 
 Use an identity in `REPORTER_IDS` to reply to a spam message and mention the bot. The bot can remove the target, ban its sender, and clean eligible indexed history. An unlisted valid reply report records evidence without automatic punishment. A group owner or administrator remains protected from automatic bans, but a trusted report can still delete its explicit target.
 
-Use `/bs @source_bot` to register a source bot, including a guest bot that sends messages directly. A named command registers the source only, even when sent as a reply, and also registers the handle in the mention-handle blacklist: a low-history sender whose authored text or caption mentions that handle is deleted and muted, while established members go through model classification. Registering a promotion channel's handle this way blocks new accounts that funnel readers to it, without hardcoding the handle in the repository. The handle entry is written even when the account itself cannot be resolved; the reply then says that only the mention handle was saved. To register and immediately report a direct bot sender, reply to its message with bare `/bs`; no username lookup is needed. Bare `/bs` on an inline message handles both its sender and inline source. Use the complete `https://t.me/addstickers/<set_name>` URL with `/bs` to register a sticker set. See [the behavior contract](behavior.md) for authorization and retry outcomes.
+Use `/bs @source_bot` to register a source bot, including a guest bot that sends messages directly. A named command registers the source without moderating a reply target, even when sent as a reply. It also adds the handle to the mention-handle blacklist, so the same command blocks a promotion channel's handle. The handle entry is written even when the account cannot be resolved; the reply then says that only the mention handle was saved. When a low-history member mentions that handle in authored text or a caption, the bot deletes the message and mutes the member; messages from established members go to model classification. To register and immediately report a direct bot sender, reply to its message with bare `/bs`; no username lookup is needed. Bare `/bs` on an inline message handles both its sender and inline source. Use the complete `https://t.me/addstickers/<set_name>` URL with `/bs` to register a sticker set. See [the behavior contract](behavior.md) for authorization and retry outcomes.
 
 ## External review of unlisted reports
 
@@ -101,6 +101,8 @@ WHERE bot_id = 123456789 AND file_unique_id = 'example_unique_id';
 DELETE FROM blacklisted_mention_handles
 WHERE bot_id = 123456789 AND handle = 'example_handle';
 ```
+
+Mention handles are stored in lowercase without the leading `@`.
 
 Manual database removal affects future filtering. Lift an existing Telegram restriction separately. Only a listed reporter's `/allow` also removes account and source blacklist entries. Cleanup retries never repeat a confirmed recovery. If the command reports uncertain recovery, inspect membership and permissions before you send a new command. The old request will not blindly repeat a permission-changing operation. Keep member information private when you view or export D1 data.
 

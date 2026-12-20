@@ -356,6 +356,31 @@ class ReportStore:
             row = await self.database.prepare(sql).bind(bot_id, identity).first()
         return row is not None
 
+    async def add_mention_handle(self, bot_id: int, handle: str, now: int) -> None:
+        """Retain one lowercase mention handle for this bot, independently of report expiry."""
+        with storage_errors():
+            await (
+                self.database.prepare(
+                    "INSERT INTO blacklisted_mention_handles (bot_id, handle, added_at) VALUES (?, ?, ?) "
+                    "ON CONFLICT(bot_id, handle) DO NOTHING"
+                )
+                .bind(bot_id, handle, now)
+                .run()
+            )
+
+    async def has_mention_handle(self, bot_id: int, handles: frozenset[str]) -> bool:
+        """Look up only the message's authored mention handles using the primary key."""
+        with storage_errors():
+            row = await (
+                self.database.prepare(
+                    "SELECT 1 FROM blacklisted_mention_handles "
+                    "WHERE bot_id = ? AND handle IN (SELECT value FROM json_each(?)) LIMIT 1",
+                )
+                .bind(bot_id, json.dumps(sorted(handles)))
+                .first()
+            )
+        return row is not None
+
     async def blacklisted_username(self, bot_id: int, username: str) -> tuple[int, ...]:
         """Read up to two retained matches so an ambiguous name cannot fall back to public lookup."""
         with storage_errors():

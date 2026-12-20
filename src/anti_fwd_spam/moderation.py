@@ -977,7 +977,7 @@ class Moderator:
     async def _matches_mention_handle(self, message: dict[str, object]) -> bool:
         """Check authored mention entities against the handle blacklist, without a list cache."""
         handles = _mention_usernames(message) - {self.bot_username.casefold()}
-        return bool(handles) and bool(await self.store.matching_mention_handles(self.actions.bot_id, handles))
+        return bool(handles) and await self.store.has_mention_handle(self.actions.bot_id, handles)
 
     async def delete_current(self, update: TelegramUpdate, *, mute: bool = True) -> AppResponse:
         """Fence immediate deletion and muting after a later account recovery."""

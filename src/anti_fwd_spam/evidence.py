@@ -368,18 +368,18 @@ class ReportStore:
                 .run()
             )
 
-    async def matching_mention_handles(self, bot_id: int, handles: frozenset[str]) -> tuple[str, ...]:
+    async def has_mention_handle(self, bot_id: int, handles: frozenset[str]) -> bool:
         """Look up only the message's authored mention handles using the primary key."""
         with storage_errors():
-            rows = await (
+            row = await (
                 self.database.prepare(
-                    "SELECT handle FROM blacklisted_mention_handles "
-                    "WHERE bot_id = ? AND handle IN (SELECT value FROM json_each(?)) ORDER BY handle",
+                    "SELECT 1 FROM blacklisted_mention_handles "
+                    "WHERE bot_id = ? AND handle IN (SELECT value FROM json_each(?)) LIMIT 1",
                 )
                 .bind(bot_id, json.dumps(sorted(handles)))
-                .all()
+                .first()
             )
-        return tuple(str(row.handle) for row in rows.results)
+        return row is not None
 
     async def blacklisted_username(self, bot_id: int, username: str) -> tuple[int, ...]:
         """Read up to two retained matches so an ambiguous name cannot fall back to public lookup."""

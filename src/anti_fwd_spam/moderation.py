@@ -965,14 +965,21 @@ class Moderator:
         unique_id = sticker_unique_id(message)
         return unique_id is not None and await self.store.is_sticker_blacklisted(self.actions.bot_id, unique_id)
 
-    async def _local_match(self, message: dict[str, object]) -> bool:
-        """Combine authored regexes with the mention-handle blacklist."""
+    async def _local_match(self, update: TelegramUpdate) -> bool:
+        """Combine authored regexes with the mention-handle blacklist.
+
+        Listed reporters skip the handle list: they register these handles and then
+        name them in warnings, which the model can tell apart from promotion.
+        """
+        message = update.message
         pattern_match = matches_spam_pattern(message)
         if pattern_match and only_mentions_bot(message, self.bot_username):
             # A sole mention of this bot is a report summon, so the mention-only
             # template must not punish it; every other match still applies.
             pattern_match = matches_spam_pattern(message, mention_template=False)
-        return pattern_match or await self._matches_mention_handle(message)
+        if pattern_match or self.reporting.authorized(update):
+            return pattern_match
+        return await self._matches_mention_handle(message)
 
     async def _matches_mention_handle(self, message: dict[str, object]) -> bool:
         """Check authored mention entities against the handle blacklist, without a list cache."""
@@ -1014,7 +1021,7 @@ class Moderator:
         bot_sender = isinstance(sender, dict) and sender.get("is_bot") is True and "sender_chat" not in message
         identifier = user_id(message, include_bots=True)
         try:
-            local_match = await self._local_match(message)
+            local_match = await self._local_match(update)
         except EvidenceError:
             return AppResponse(503, "mention handle list unavailable; retry pending")
         established = (

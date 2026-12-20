@@ -197,6 +197,15 @@ class MentionHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
         self.assertEqual(self.telegram.calls_named("restrictChatMember"), [])
 
+    async def test_listed_reporter_mention_goes_to_model_instead_of_mute(self) -> None:
+        await self.store.add_mention_handle(BOT_ID, HANDLE, NOW)
+        self.telegram.messages.add(97)
+        self.assertEqual(await self._deliver(mention_update(710, 97, sender=99)), 200)
+        self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
+        self.assertEqual(self.telegram.calls_named("restrictChatMember"), [])
+        tasks = await self.database.prepare("SELECT message_id FROM model_tasks").all()
+        self.assertEqual([row.message_id for row in tasks.results], [97])
+
     async def test_established_member_is_not_auto_muted(self) -> None:
         await self.store.add_mention_handle(BOT_ID, HANDLE, NOW)
         await (

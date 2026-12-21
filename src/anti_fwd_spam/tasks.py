@@ -379,7 +379,8 @@ class ModelTasks:
             established = (profile_match is True or bool(models)) and await self._established_sender(
                 payload, task.chat_id
             )
-            spam = profile_match and not established
+            bulk_ad = payload.get("bulk_ad") is True
+            spam = False if bulk_ad else profile_match and not established
             if spam is False and models and await can_act():
                 failures = payload["provider_failures"]
                 model = models[failures % len(models)]

@@ -212,6 +212,34 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._deleted(), [])
         self.assertEqual(await self._recorded(), [])
 
+    async def test_bulk_ad_profile_match_still_requires_non_spam_model_result(self) -> None:
+        self.moderator.models = (MODEL,)
+        profile_calls = 0
+        model_calls = 0
+
+        async def profile_match(*_: object, **__: object) -> bool:
+            nonlocal profile_calls
+            profile_calls += 1
+            return True
+
+        async def spam_probability(*_: object, **__: object) -> float:
+            nonlocal model_calls
+            model_calls += 1
+            return 0
+
+        with (
+            patch("anti_fwd_spam.tasks.ModelTasks._profile_match", new=profile_match),
+            patch("anti_fwd_spam.tasks.spam_probability", new=spam_probability),
+        ):
+            text = f"承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @{PROMOTED}"
+            self.assertEqual(await self._deliver(signature_update(710, 97, text)), 200)
+
+        self.assertEqual(profile_calls, 1)
+        self.assertEqual(model_calls, 1)
+        self.assertEqual(self.telegram.calls_named("decisions"), [])
+        self.assertEqual(self._deleted(), [])
+        self.assertEqual(await self._recorded(), [])
+
     async def test_bulk_ad_model_spam_records_only_after_deletion(self) -> None:
         self.moderator.models = (MODEL,)
         text = f"承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @{PROMOTED}"

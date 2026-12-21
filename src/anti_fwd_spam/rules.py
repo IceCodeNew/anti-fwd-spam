@@ -124,14 +124,18 @@ DISABLED_GROUP_NOTICE_RE = re.compile(
 # including the bot suffix. Mentions inside real text are not signatures.
 BOT_MENTION_ONLY_RE = re.compile(r"\A\s*@[A-Za-z0-9_]{2,29}(?i:bot)(?:\s+@[A-Za-z0-9_]{2,29}(?i:bot))*\s*\Z")
 
+CAMPAIGN_MARKER_RE = re.compile(r"@[A-Za-z0-9_]{5,32}\s+campaign_[0-9]+")
+# Numeric /start payload plus multiple bot handles, each 5-32 ASCII characters
+# including the bot suffix. Ordinary commands and mentions are not signatures.
+START_PAYLOAD_RE = re.compile(r"\A\s*/start\s+\d+(?:\s+@[A-Za-z0-9_]{2,29}(?i:bot)){2,}\s*\Z")
+BULK_AD_OFFER_RE = re.compile(r"\A承接广\*告\*戴\*發\uff0c十万精准各行业裙\s+包效果 包效果 @[A-Za-z0-9_]{5,32}\s*\Z")
+
 # Whole-message signatures stay out of shared contact and profile checks.
 AUTHORED_SPAM_PATTERNS = (
     DISABLED_GROUP_NOTICE_RE,
-    # Numeric /start payload plus multiple bot handles, each 5-32 ASCII characters
-    # including the bot suffix. Ordinary commands and mentions are not signatures.
-    re.compile(r"\A\s*/start\s+\d+(?:\s+@[A-Za-z0-9_]{2,29}(?i:bot)){2,}\s*\Z"),
+    START_PAYLOAD_RE,
     BOT_MENTION_ONLY_RE,
-    re.compile(r"\A承接广\*告\*戴\*發\uff0c十万精准各行业裙\s+包效果 包效果 @[A-Za-z0-9_]{5,32}\s*\Z"),
+    BULK_AD_OFFER_RE,
 )
 
 # Bounded non-word separators cover whitespace, zero-width characters, variation
@@ -178,10 +182,8 @@ REPEATED_SYMBOLS_RE = re.compile(r"💰(?:[^💰]*💰){3}|🔴(?:[^🔴]*🔴){
 
 SPAM_PATTERNS = (
     # Contact solicitation.
-    re.compile(
-        r"@[A-Za-z0-9_]{5,32}\s+campaign_[0-9]+"
-        r"|看头像\s*加?\s*(?:[qQ]|扣扣?)(?![A-Za-z\u4e00-\u9fff])"
-    ),
+    CAMPAIGN_MARKER_RE,
+    re.compile(r"看头像\s*加?\s*(?:[qQ]|扣扣?)(?![A-Za-z\u4e00-\u9fff])"),
     # Repeated symbols.
     REPEATED_SYMBOLS_RE,
     # Sexual solicitation.

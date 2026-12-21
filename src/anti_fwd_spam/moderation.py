@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import re
 import time
 from dataclasses import replace
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING
 from .actions import ADMIN_STATUSES, Actions, AppResponse, BanTarget, user_id
 from .constants import (
     ESTABLISHED_SPAM_THRESHOLD,
+    MAX_SIGNATURE_CANDIDATES,
     MAX_TELEGRAM_ID,
     MODEL_CONTENT_FIELDS,
     MODEL_TIMEOUT_SECONDS,
@@ -39,6 +41,7 @@ from .policy import (
     sticker_unique_id,
 )
 from .reporting import Reporting, ReportingPlugin
+from .rules import SIGNATURE_PATTERNS
 from .sources import command_argument, replied_source, resolve_source, sticker_set_argument
 from .tasks import ModelTasks, enrich_profiles
 from .telegram import DeleteOutcome, Fetch, TelegramError, call_method, delete_message
@@ -91,6 +94,35 @@ def _mention_usernames(message: dict[str, object]) -> frozenset[str]:
             username = mention_username(message.get(text_field), entity)
             if username is not None:
                 usernames.add(username.casefold())
+    return frozenset(usernames)
+
+
+def _utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _signature_mentions(message: dict[str, object]) -> frozenset[str]:
+    """Collect usernames of mention entities that lie inside a campaign-signature match."""
+    usernames = set()
+    for text_field, entity_field in (("text", "entities"), ("caption", "caption_entities")):
+        text, entities = message.get(text_field), message.get(entity_field)
+        if not isinstance(text, str) or not isinstance(entities, list):
+            continue
+        # Telegram entity offsets count UTF-16 code units, unlike Python string indexes.
+        spans = [
+            (_utf16_length(text[: match.start()]), _utf16_length(text[: match.end()]))
+            for pattern in SIGNATURE_PATTERNS
+            for match in pattern.finditer(text)
+        ]
+        for entity in entities:
+            if not isinstance(entity, dict):
+                continue
+            offset, length = entity.get("offset"), entity.get("length")
+            inside = type(offset) is int and type(length) is int
+            if inside and any(start <= offset and offset + length <= end for start, end in spans):
+                username = mention_username(text, entity)
+                if username is not None:
+                    usernames.add(username.casefold())
     return frozenset(usernames)
 
 
@@ -979,12 +1011,61 @@ class Moderator:
             pattern_match = matches_spam_pattern(message, mention_template=False)
         if pattern_match or self.reporting.authorized(update):
             return pattern_match
-        return await self._matches_mention_handle(message)
+        return await self._matches_mention_handle(update)
 
-    async def _matches_mention_handle(self, message: dict[str, object]) -> bool:
+    async def _matches_mention_handle(self, update: TelegramUpdate) -> bool:
         """Check authored mention entities against the handle blacklist, without a list cache."""
-        handles = _mention_usernames(message) - {self.bot_username.casefold()}
-        return bool(handles) and await self.store.has_mention_handle(self.actions.bot_id, handles)
+        handles = _mention_usernames(update.message) - {self.bot_username.casefold()}
+        return bool(handles) and await self.store.has_mention_handle(self.actions.bot_id, update.chat_id, handles)
+
+    async def _delete_spam(self, update: TelegramUpdate, *, mute: bool) -> AppResponse:
+        """Delete a matched message, then blacklist the handles its campaign signature names.
+
+        Only a deletion this update performed counts, so an author who deletes the message first,
+        or a protected administrator, adds nothing. Listed reporters post signature samples when
+        they warn members.
+        """
+        response = await self.delete_current(update, mute=mute)
+        if response.target_deleted and not self.reporting.authorized(update):
+            await self._blacklist_signature_handles(update)
+        return response
+
+    async def _blacklist_signature_handles(self, update: TelegramUpdate) -> None:
+        """Record signature handles of bots outside this chat for this chat only.
+
+        Any low-history sender can type a signature, so an entry must not reach other chats, and
+        only a handle that has Telegram's required bot suffix and resolves to an account that is
+        not in this chat qualifies; this chat's members and administrators never do. A storage
+        failure is logged rather than retried: the moderation is final, and a 503 would replay it
+        only to add a secondary entry. A message naming more candidates than any observed campaign
+        records nothing, so one message cannot fan out into many Bot API calls.
+        """
+        candidates = _signature_mentions(update.message) - {self.bot_username.casefold()}
+        if len(candidates) > MAX_SIGNATURE_CANDIDATES:
+            return
+        handles = frozenset(
+            [handle for handle in sorted(candidates) if await self._is_outside_bot(update.chat_id, handle)]
+        )
+        if not handles:
+            return
+        try:
+            await self.store.add_signature_handles(self.actions.bot_id, update.chat_id, handles, int(time.time()))
+        except EvidenceError:
+            logging.getLogger(__name__).warning("Signature handles not recorded: %d", len(handles))
+
+    async def _is_outside_bot(self, chat_id: int, handle: str) -> bool:
+        """Resolve a bot handle and confirm it is not a member here; any lookup failure disqualifies it."""
+        if not handle.endswith("bot"):
+            return False
+        try:
+            identifier = await resolve_source(self.fetcher, self.config.bot_token, handle)
+            return (
+                identifier is not None
+                and identifier > 0
+                and (await self.actions.member_status(chat_id, identifier) in {"left", "kicked"})
+            )
+        except TelegramError:
+            return False
 
     async def delete_current(self, update: TelegramUpdate, *, mute: bool = True) -> AppResponse:
         """Fence immediate deletion and muting after a later account recovery."""
@@ -1037,7 +1118,7 @@ class Moderator:
             except EvidenceError:
                 return AppResponse(503, "sticker list unavailable; retry pending")
         if spam:
-            return await self.delete_current(update, mute=mute)
+            return await self._delete_spam(update, mute=mute)
         if (
             (update.edited and not referenced and not established and not bot_sender)
             or identifier is None

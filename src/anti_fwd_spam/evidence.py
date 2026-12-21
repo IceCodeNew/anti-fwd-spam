@@ -368,15 +368,30 @@ class ReportStore:
                 .run()
             )
 
-    async def has_mention_handle(self, bot_id: int, handles: frozenset[str]) -> bool:
-        """Look up only the message's authored mention handles using the primary key."""
+    async def add_signature_handles(self, bot_id: int, chat_id: int, handles: frozenset[str], now: int) -> None:
+        """Retain handles named by a campaign signature for the chat where the campaign appeared."""
+        with storage_errors():
+            await (
+                self.database.prepare(
+                    "INSERT OR IGNORE INTO signature_mention_handles (bot_id, chat_id, handle, added_at) "
+                    "SELECT ?, ?, value, ? FROM json_each(?)"
+                )
+                .bind(bot_id, chat_id, now, json.dumps(sorted(handles)))
+                .run()
+            )
+
+    async def has_mention_handle(self, bot_id: int, chat_id: int, handles: frozenset[str]) -> bool:
+        """Look up the message's authored handles in the /bs list and this chat's signature list."""
+        listed = json.dumps(sorted(handles))
         with storage_errors():
             row = await (
                 self.database.prepare(
                     "SELECT 1 FROM blacklisted_mention_handles "
-                    "WHERE bot_id = ? AND handle IN (SELECT value FROM json_each(?)) LIMIT 1",
+                    "WHERE bot_id = ? AND handle IN (SELECT value FROM json_each(?)) "
+                    "UNION ALL SELECT 1 FROM signature_mention_handles "
+                    "WHERE bot_id = ? AND chat_id = ? AND handle IN (SELECT value FROM json_each(?)) LIMIT 1",
                 )
-                .bind(bot_id, json.dumps(sorted(handles)))
+                .bind(bot_id, listed, bot_id, chat_id, listed)
                 .first()
             )
         return row is not None

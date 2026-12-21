@@ -70,6 +70,7 @@ class AppResponse:
     status: int
     body: str
     target_removed: bool = False
+    target_deleted: bool = False
     sender_banned: bool = False
     needs_confirmation: bool = False
 
@@ -139,15 +140,15 @@ class Actions:
         if can_act is not None and not await can_act():
             return AppResponse(200, "moderation cancelled")
         await self.store.invalidate_activity(self.bot_id, chat_id, message_id)
-        response = await self._delete_target(chat_id, message_id)
+        deletion = await self._delete_target(chat_id, message_id)
         identifier = user_id(message)
-        if not mute or not response.target_removed or identifier is None or chat.get("type") != "supergroup":
-            return replace(response, body=response.body + "; mute skipped")
+        if not mute or not deletion.target_removed or identifier is None or chat.get("type") != "supergroup":
+            return replace(deletion, body=deletion.body + "; mute skipped")
         try:
-            response = await self._mute((chat_id, message_id), identifier, response.body, can_act, update_id)
+            response = await self._mute((chat_id, message_id), identifier, deletion.body, can_act, update_id)
         except EvidenceError:
             response = AppResponse(503, "mute storage unavailable; retry pending")
-        return response
+        return replace(response, target_removed=True, target_deleted=deletion.target_deleted)
 
     async def allow_account(
         self, update: TelegramUpdate, identifier: int, *, global_cleanup: bool = True
@@ -421,7 +422,7 @@ class Actions:
         if outcome is DeleteOutcome.RETRYABLE_FAILURE:
             return AppResponse(503, "deletion pending retry")
         deletion = "deleted" if outcome is DeleteOutcome.DELETED else "already absent"
-        return AppResponse(200, deletion, target_removed=True)
+        return AppResponse(200, deletion, target_removed=True, target_deleted=outcome is DeleteOutcome.DELETED)
 
     async def _remove_report_message(self, chat_id: int, message_id: int, response: AppResponse) -> AppResponse:
         if response.status != HTTPStatus.OK or not response.target_removed:

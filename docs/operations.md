@@ -104,7 +104,7 @@ DELETE FROM blacklisted_mention_handles
 WHERE bot_id = 123456789 AND handle = 'example_handle';
 ```
 
-Mention handles are stored in lowercase without the leading `@`. `blacklisted_mention_handles` holds `/bs` entries, which apply in every chat. `signature_mention_handles` holds bot handles recorded automatically from campaign signatures, each for one chat. Removing automatic entries never touches `/bs` entries. To remove one automatic entry, or every automatic entry for a chat, run:
+Mention handles are stored in lowercase without the leading `@`. `blacklisted_mention_handles` holds `/bs` entries, which apply in every chat. `signature_mention_handles` holds bot handles recorded automatically from campaign signatures, each for one chat. A handle can appear in both tables; to stop matching it in a chat, delete it from both. To remove one automatic entry, or every automatic entry for a chat, run:
 
 ```sql
 DELETE FROM signature_mention_handles

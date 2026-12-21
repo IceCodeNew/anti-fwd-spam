@@ -104,6 +104,11 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([call["message_id"] for call in self.telegram.calls_named("deleteMessage")], [97])
         self.assertEqual(await self._origins(), {})
 
+    async def test_message_already_deleted_by_its_author_adds_nothing(self) -> None:
+        self.assertEqual(await self._deliver(signature_update(710, 97, f"@{PROMOTED} campaign_001")), 200)
+        self.assertEqual([call["message_id"] for call in self.telegram.calls_named("deleteMessage")], [97])
+        self.assertEqual(await self._origins(), {})
+
     async def test_registered_handle_keeps_command_origin(self) -> None:
         self.telegram.messages.update({96, 97})
         self.assertEqual(await self._deliver(command_update(700, 96, f"/bs @{PROMOTED}")), 200)

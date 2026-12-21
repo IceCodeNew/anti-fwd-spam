@@ -991,11 +991,12 @@ class Moderator:
     async def _delete_spam(self, update: TelegramUpdate, *, mute: bool) -> AppResponse:
         """Delete a matched message, then blacklist the handles its campaign signature names.
 
-        Handles are recorded only after the message is gone, so a protected administrator's
-        message adds nothing. Listed reporters post signature samples when they warn members.
+        Only a deletion this update performed counts, so an author who deletes the message first,
+        or a protected administrator, adds nothing. Listed reporters post signature samples when
+        they warn members.
         """
         response = await self.delete_current(update, mute=mute)
-        if response.target_removed and not self.reporting.authorized(update):
+        if response.target_deleted and not self.reporting.authorized(update):
             await self._blacklist_signature_handles(update.message)
         return response
 

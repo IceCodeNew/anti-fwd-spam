@@ -1047,7 +1047,7 @@ class Moderator:
         try:
             await self.store.add_signature_handles(self.actions.bot_id, update.chat_id, handles, int(time.time()))
         except EvidenceError:
-            logging.getLogger(__name__).warning("%d signature handles not recorded", len(handles))
+            logging.getLogger(__name__).warning("Signature handles not recorded: %d", len(handles))
 
     async def _is_outside_bot(self, chat_id: int, handle: str) -> bool:
         """Resolve a bot handle and confirm it is not a member here; any lookup failure disqualifies it."""

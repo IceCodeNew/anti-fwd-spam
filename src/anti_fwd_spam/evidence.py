@@ -368,6 +368,20 @@ class ReportStore:
                 .run()
             )
 
+    async def add_signature_handles(self, bot_id: int, handles: frozenset[str], now: int) -> None:
+        """Retain handles named by a campaign signature; an existing `/bs` entry keeps its origin."""
+        with storage_errors():
+            # SQLite parses ON CONFLICT after INSERT ... SELECT only when the SELECT has a WHERE clause.
+            await (
+                self.database.prepare(
+                    "INSERT INTO blacklisted_mention_handles (bot_id, handle, added_at, origin) "
+                    "SELECT ?, value, ?, 'signature' FROM json_each(?) WHERE true "
+                    "ON CONFLICT(bot_id, handle) DO NOTHING"
+                )
+                .bind(bot_id, now, json.dumps(sorted(handles)))
+                .run()
+            )
+
     async def has_mention_handle(self, bot_id: int, handles: frozenset[str]) -> bool:
         """Look up only the message's authored mention handles using the primary key."""
         with storage_errors():

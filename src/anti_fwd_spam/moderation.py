@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import re
 import time
 from dataclasses import replace
@@ -34,6 +35,7 @@ from .policy import (
     only_mentions_bot,
     parse_update,
     reply_target,
+    signature_handles,
     single_joiner,
     sticker_set_name,
     sticker_unique_id,
@@ -986,6 +988,31 @@ class Moderator:
         handles = _mention_usernames(message) - {self.bot_username.casefold()}
         return bool(handles) and await self.store.has_mention_handle(self.actions.bot_id, handles)
 
+    async def _delete_spam(self, update: TelegramUpdate, *, mute: bool) -> AppResponse:
+        """Delete a matched message, then blacklist the handles its campaign signature names.
+
+        Handles are recorded only after the message is gone, so a protected administrator's
+        message adds nothing. Listed reporters post signature samples when they warn members.
+        """
+        response = await self.delete_current(update, mute=mute)
+        if response.target_removed and not self.reporting.authorized(update):
+            await self._blacklist_signature_handles(update.message)
+        return response
+
+    async def _blacklist_signature_handles(self, message: dict[str, object]) -> None:
+        """Record signature handles that are also authored mentions.
+
+        A storage failure is logged rather than retried: the moderation is final, and a 503
+        would replay it only to add a secondary blacklist entry.
+        """
+        handles = (signature_handles(message) & _mention_usernames(message)) - {self.bot_username.casefold()}
+        if not handles:
+            return
+        try:
+            await self.store.add_signature_handles(self.actions.bot_id, handles, int(time.time()))
+        except EvidenceError:
+            logging.getLogger(__name__).warning("Signature handles not recorded: %s", ", ".join(sorted(handles)))
+
     async def delete_current(self, update: TelegramUpdate, *, mute: bool = True) -> AppResponse:
         """Fence immediate deletion and muting after a later account recovery."""
         identifier = user_id(update.message, include_bots=True)
@@ -1037,7 +1064,7 @@ class Moderator:
             except EvidenceError:
                 return AppResponse(503, "sticker list unavailable; retry pending")
         if spam:
-            return await self.delete_current(update, mute=mute)
+            return await self._delete_spam(update, mute=mute)
         if (
             (update.edited and not referenced and not established and not bot_sender)
             or identifier is None

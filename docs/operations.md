@@ -85,7 +85,7 @@ SELECT set_name, added_at FROM blacklisted_sticker_sets
 WHERE bot_id = 123456789 ORDER BY set_name;
 SELECT file_unique_id, added_at FROM blacklisted_stickers
 WHERE bot_id = 123456789 ORDER BY file_unique_id;
-SELECT handle, added_at FROM blacklisted_mention_handles
+SELECT handle, origin, added_at FROM blacklisted_mention_handles
 WHERE bot_id = 123456789 ORDER BY handle;
 ```
 
@@ -102,7 +102,12 @@ DELETE FROM blacklisted_mention_handles
 WHERE bot_id = 123456789 AND handle = 'example_handle';
 ```
 
-Mention handles are stored in lowercase without the leading `@`.
+Mention handles are stored in lowercase without the leading `@`. The `origin` column is `command` for `/bs` entries and `signature` for handles added automatically from a campaign signature. To remove every automatic entry, run:
+
+```sql
+DELETE FROM blacklisted_mention_handles
+WHERE bot_id = 123456789 AND origin = 'signature';
+```
 
 Manual database removal affects future filtering. Lift an existing Telegram restriction separately. Only a listed reporter's `/allow` also removes account and source blacklist entries. Cleanup retries never repeat a confirmed recovery. If the command reports uncertain recovery, inspect membership and permissions before you send a new command. The old request will not blindly repeat a permission-changing operation. Keep member information private when you view or export D1 data.
 

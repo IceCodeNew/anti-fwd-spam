@@ -28,8 +28,12 @@ class CampaignTelegram(Telegram):
             "example_two_bot": 779,
             "group_helper_bot": 780,
             "test_bot": 781,
+            "channel_news_bot": -1001,
+            **{f"edge{index}_bot": 790 + index for index in range(4)},
         }
         self.bot_statuses = {777: "left", 778: "left", 779: "kicked", 780: "member", 781: "left"}
+        self.bot_statuses.update({790 + index: "left" for index in range(4)})
+        self.bot_statuses[-1001] = "left"
         self.failing: set[str] = set()
 
     async def __call__(
@@ -46,7 +50,10 @@ class CampaignTelegram(Telegram):
             handle = str(parameters["chat_id"]).removeprefix("@").casefold()
             if handle not in self.bots:
                 return Response({"ok": False, "error_code": 400, "description": "Bad Request: chat not found"}, 400)
-            account = {"id": self.bots[handle], "type": "private", "username": handle, "first_name": "Bot"}
+            identifier = self.bots[handle]
+            account = {"id": identifier, "type": "private", "username": handle, "first_name": "Bot"}
+            if identifier < 0:
+                account = {"id": identifier, "type": "channel", "username": handle, "title": "News"}
             return Response({"ok": True, "result": account})
         if name == "getChatMember" and parameters.get("user_id") in self.bot_statuses:
             self.calls.append((name, parameters))
@@ -133,6 +140,15 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._deliver(update), 200)
         self.assertEqual(await self._recorded(), [(CHAT, "example_one_bot"), (CHAT, "example_two_bot")])
 
+    async def test_four_candidates_are_all_recorded(self) -> None:
+        bots = " ".join(f"@edge{index}_bot" for index in range(4))
+        self.assertEqual(await self._deliver(signature_update(710, 97, f"/start 1 {bots}")), 200)
+        self.assertEqual(await self._recorded(), [(CHAT, f"edge{index}_bot") for index in range(4)])
+
+    async def test_channel_handle_is_not_recorded(self) -> None:
+        self.assertEqual(await self._deliver(signature_update(710, 97, "@channel_news_bot campaign_1")), 200)
+        self.assertEqual(await self._recorded(), [])
+
     async def test_too_many_candidates_record_nothing_without_lookups(self) -> None:
         bots = " ".join(f"@flood{index}_bot" for index in range(5))
         self.assertEqual(await self._deliver(signature_update(710, 97, f"/start 1 {bots}")), 200)
@@ -146,7 +162,7 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
                 await self._deliver(signature_update(710 + offset, 96 + offset, "@group_helper_bot campaign_1"))
                 self.assertEqual(await self._recorded(), [])
 
-    async def test_failed_lookup_records_nothing_and_keeps_the_moderation(self) -> None:
+    async def test_failed_lookup_records_nothing(self) -> None:
         for offset, method in enumerate(("getChat", "getChatMember")):
             with self.subTest(method=method):
                 self.telegram.failing = {method}

@@ -32,6 +32,7 @@ from .model import (
 )
 from .policy import (
     forwarded_sample_target,
+    matches_bulk_ad,
     matches_spam_pattern,
     only_mentions_bot,
     parse_update,
@@ -997,13 +998,15 @@ class Moderator:
         unique_id = sticker_unique_id(message)
         return unique_id is not None and await self.store.is_sticker_blacklisted(self.actions.bot_id, unique_id)
 
-    async def _local_match(self, update: TelegramUpdate) -> bool:
+    async def _local_match(self, update: TelegramUpdate, *, bulk_ad: bool = False) -> bool:
         """Combine authored regexes with the mention-handle blacklist.
 
         Listed reporters skip the handle list: they register these handles and then
         name them in warnings, which the model can tell apart from promotion.
         """
         message = update.message
+        if bulk_ad:
+            return False
         pattern_match = matches_spam_pattern(message)
         if pattern_match and only_mentions_bot(message, self.bot_username):
             # A sole mention of this bot is a report summon, so the mention-only
@@ -1067,6 +1070,15 @@ class Moderator:
         except TelegramError:
             return False
 
+    async def record_model_signature(self, raw_json: str) -> None:
+        """Record a bulk-ad signature only after its model task deleted the message."""
+        try:
+            update = parse_update(raw_json)
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return
+        if update is not None:
+            await self._blacklist_signature_handles(update)
+
     async def delete_current(self, update: TelegramUpdate, *, mute: bool = True) -> AppResponse:
         """Fence immediate deletion and muting after a later account recovery."""
         identifier = user_id(update.message, include_bots=True)
@@ -1101,8 +1113,9 @@ class Moderator:
         sender = message.get("from")
         bot_sender = isinstance(sender, dict) and sender.get("is_bot") is True and "sender_chat" not in message
         identifier = user_id(message, include_bots=True)
+        bulk_ad = matches_bulk_ad(message)
         try:
-            local_match = await self._local_match(update)
+            local_match = await self._local_match(update, bulk_ad=bulk_ad)
         except EvidenceError:
             return AppResponse(503, "mention handle list unavailable; retry pending")
         established = (
@@ -1112,7 +1125,7 @@ class Moderator:
             and await self.store.is_established(self.actions.bot_id, update.chat_id, identifier)
         )
         spam = local_match and not established
-        if not spam and (not referenced or bot_sender):
+        if not spam and not bulk_ad and (not referenced or bot_sender):
             try:
                 spam = await self.matches_sticker(message)
             except EvidenceError:
@@ -1138,7 +1151,8 @@ class Moderator:
         }
         if file_id := sticker_file_id(message):
             payload["sticker_file_id"] = file_id
-        tasks = ModelTasks(self.store, self.actions.bot_id)
+        payload.update({"bulk_ad": True, "update_json": update.raw_json} if bulk_ad else {})
+        tasks = ModelTasks(self.store, self.actions.bot_id, on_model_delete=self.record_model_signature)
         if update.edited:
             queued = await tasks.enqueue_edit(
                 (update.chat_id, update.message_id), update.sent_at, payload, int(time.time()), edit_revision(update)

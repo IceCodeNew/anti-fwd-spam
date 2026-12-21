@@ -113,11 +113,18 @@ def deferred_regex_match(state: dict[str, object]) -> bool:
 class ModelTasks:
     """Share scheduling and retention between classification and delete-and-mute actions."""
 
-    def __init__(self, store: ReportStore, bot_id: int) -> None:
-        """Use this bot's D1 task namespace."""
+    def __init__(
+        self,
+        store: ReportStore,
+        bot_id: int,
+        *,
+        on_model_delete: Callable[[str], Awaitable[None]] | None = None,
+    ) -> None:
+        """Use this bot's D1 task namespace and optional post-deletion hook."""
         self.store = store
         self.database = store.database
         self.bot_id = bot_id
+        self.on_model_delete = on_model_delete
 
     async def enqueue(  # noqa: PLR0913 - Preserve the ordinary message API while adding an independent subject.
         self,
@@ -326,6 +333,16 @@ class ModelTasks:
             .run()
         )
 
+    @staticmethod
+    def _bulk_action(payload: dict[str, object]) -> dict[str, object]:
+        """Carry bulk-ad provenance into the independently leased delete phase."""
+        raw_json = payload.get("update_json")
+        return (
+            {"bulk_ad": True, "update_json": raw_json}
+            if payload.get("bulk_ad") is True and isinstance(raw_json, str)
+            else {}
+        )
+
     async def run(self, task: Task, fetcher: Fetch, token: str, models: tuple[ModelConfig, ...], now: int) -> None:
         """Persist a profile or message decision before its independently leased moderation action."""
         payload = json.loads(task.input_json or "{}")
@@ -339,6 +356,7 @@ class ModelTasks:
             action.update({"joining": True, "update_json": payload["update_json"]})
         else:
             action["mute"] = mute
+        action.update(self._bulk_action(payload))
 
         async def can_act() -> bool:
             identifier = target["from"]["id"] if target is not None else None
@@ -388,23 +406,32 @@ class ModelTasks:
             if deletion is None:
                 return
             task = deletion
-        retry = await self._moderate(payload, fetcher, token, can_act=can_act)
+        retry, deleted = await self._moderate(payload, fetcher, token, can_act=can_act)
+        await self._record_model_signature(payload, deleted=deleted)
         await self.finish(task, "delete" if retry else "done", max(now, int(time.time())), retry=retry)
+
+    async def _record_model_signature(self, payload: dict[str, object], *, deleted: bool) -> None:
+        """Run the bulk-ad hook only after this task actually deleted its target."""
+        if not deleted or payload.get("bulk_ad") is not True or self.on_model_delete is None:
+            return
+        raw_json = payload.get("update_json")
+        if isinstance(raw_json, str):
+            await self.on_model_delete(raw_json)
 
     async def _moderate(
         self, payload: dict[str, object], fetcher: Fetch, token: str, *, can_act: Callable[[], Awaitable[bool]]
-    ) -> bool:
+    ) -> tuple[bool, bool]:
         target = payload.get("target")
         if not isinstance(target, dict):
-            return False
+            return False, False
         actions = Actions(fetcher, token, self.store)
         if payload.get("joining") is True:
             raw_json = payload.get("update_json")
             if not isinstance(raw_json, str):
-                return False
+                return False, False
             update = parse_update(raw_json)
             if update is None or not await can_act():
-                return False
+                return False, False
             response = await actions.ban_joiner(target, update, can_act=can_act)
         else:
             update_id = payload.get("update_id")
@@ -414,7 +441,7 @@ class ModelTasks:
                 mute=payload.get("mute") is not False,
                 update_id=update_id if type(update_id) is int else None,
             )
-        return response.status == HTTPStatus.SERVICE_UNAVAILABLE
+        return response.status == HTTPStatus.SERVICE_UNAVAILABLE, response.target_deleted
 
     async def _profile_match(
         self, payload: dict[str, object], fetcher: Fetch, token: str, *, can_act: Callable[[], Awaitable[bool]]

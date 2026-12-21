@@ -981,12 +981,12 @@ class Moderator:
             pattern_match = matches_spam_pattern(message, mention_template=False)
         if pattern_match or self.reporting.authorized(update):
             return pattern_match
-        return await self._matches_mention_handle(message)
+        return await self._matches_mention_handle(update)
 
-    async def _matches_mention_handle(self, message: dict[str, object]) -> bool:
+    async def _matches_mention_handle(self, update: TelegramUpdate) -> bool:
         """Check authored mention entities against the handle blacklist, without a list cache."""
-        handles = _mention_usernames(message) - {self.bot_username.casefold()}
-        return bool(handles) and await self.store.has_mention_handle(self.actions.bot_id, handles)
+        handles = _mention_usernames(update.message) - {self.bot_username.casefold()}
+        return bool(handles) and await self.store.has_mention_handle(self.actions.bot_id, update.chat_id, handles)
 
     async def _delete_spam(self, update: TelegramUpdate, *, mute: bool) -> AppResponse:
         """Delete a matched message, then blacklist the handles its campaign signature names.
@@ -997,22 +997,43 @@ class Moderator:
         """
         response = await self.delete_current(update, mute=mute)
         if response.target_deleted and not self.reporting.authorized(update):
-            await self._blacklist_signature_handles(update.message)
+            await self._blacklist_signature_handles(update)
         return response
 
-    async def _blacklist_signature_handles(self, message: dict[str, object]) -> None:
-        """Record signature handles that are also authored mentions.
+    async def _blacklist_signature_handles(self, update: TelegramUpdate) -> None:
+        """Record signature handles of bots outside this chat for this chat only.
 
-        A storage failure is logged rather than retried: the moderation is final, and a 503
-        would replay it only to add a secondary blacklist entry.
+        Any low-history sender can type a signature, so an entry must not reach other chats, and
+        only a handle that has Telegram's required bot suffix and resolves to an account that is
+        not in this chat qualifies; this chat's members and administrators never do. A storage
+        failure is logged rather than retried: the moderation is final, and a 503 would replay it
+        only to add a secondary entry.
         """
-        handles = (signature_handles(message) & _mention_usernames(message)) - {self.bot_username.casefold()}
+        message = update.message
+        candidates = (signature_handles(message) & _mention_usernames(message)) - {self.bot_username.casefold()}
+        handles = frozenset(
+            [handle for handle in sorted(candidates) if await self._is_outside_bot(update.chat_id, handle)]
+        )
         if not handles:
             return
         try:
-            await self.store.add_signature_handles(self.actions.bot_id, handles, int(time.time()))
+            await self.store.add_signature_handles(self.actions.bot_id, update.chat_id, handles, int(time.time()))
         except EvidenceError:
-            logging.getLogger(__name__).warning("Signature handles not recorded: %s", ", ".join(sorted(handles)))
+            logging.getLogger(__name__).warning("%d signature handles not recorded", len(handles))
+
+    async def _is_outside_bot(self, chat_id: int, handle: str) -> bool:
+        """Resolve a bot handle and confirm it is not a member here; any lookup failure disqualifies it."""
+        if not handle.endswith("bot"):
+            return False
+        try:
+            identifier = await resolve_source(self.fetcher, self.config.bot_token, handle)
+            return (
+                identifier is not None
+                and identifier > 0
+                and (await self.actions.member_status(chat_id, identifier) in {"left", "kicked"})
+            )
+        except TelegramError:
+            return False
 
     async def delete_current(self, update: TelegramUpdate, *, mute: bool = True) -> AppResponse:
         """Fence immediate deletion and muting after a later account recovery."""

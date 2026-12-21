@@ -147,7 +147,7 @@ class Actions:
             response = await self._mute((chat_id, message_id), identifier, response.body, can_act, update_id)
         except EvidenceError:
             response = AppResponse(503, "mute storage unavailable; retry pending")
-        return response
+        return replace(response, target_removed=True)
 
     async def allow_account(
         self, update: TelegramUpdate, identifier: int, *, global_cleanup: bool = True

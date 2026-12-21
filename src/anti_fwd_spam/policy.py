@@ -20,6 +20,7 @@ from .constants import (
 from .rules import (
     AUTHORED_SPAM_PATTERNS,
     BOT_MENTION_ONLY_RE,
+    BULK_AD_OFFER_RE,
     REPEATED_SYMBOLS_RE,
     SEXUAL_ENDORSEMENT_RE,
     SEXUAL_RESOURCE_RE,
@@ -29,6 +30,14 @@ from .rules import (
 _AUTHORED_WITHOUT_MENTION_TEMPLATE = tuple(
     pattern for pattern in AUTHORED_SPAM_PATTERNS if pattern is not BOT_MENTION_ONLY_RE
 )
+
+
+def matches_bulk_ad(message: dict[str, object]) -> bool:
+    """Recognize the bulk-ad signature in authored text or captions only."""
+    return any(
+        isinstance(text := message.get(field), str) and BULK_AD_OFFER_RE.fullmatch(text) is not None
+        for field in ("text", "caption")
+    )
 
 
 def matches_spam_pattern(message: dict[str, object], *, mention_template: bool = True) -> bool:

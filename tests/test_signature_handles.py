@@ -1,24 +1,26 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import unittest
-from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from anti_fwd_spam.evidence import ReportStore
+from anti_fwd_spam.model import ModelConfig
 from anti_fwd_spam.moderation import Moderator
+from tests.test_model import StreamingResponse
 from tests.test_reviews import BOT_ID, CONFIG, NOW, Database, Response, Telegram
-
-if TYPE_CHECKING:
-    from tests.test_model import StreamingResponse
 
 PROMOTED = "wsdfsrdgfdezsdbot"
 CHAT = -100
 OTHER_CHAT = -200
+MODEL = ModelConfig("https://model.invalid/decisions", "test", "test-key")
 
 
 class CampaignTelegram(Telegram):
     """Resolve fictional bot handles and report each bot's own membership in the group."""
+
+    probability: float = 1
 
     def __init__(self) -> None:
         super().__init__()
@@ -45,6 +47,16 @@ class CampaignTelegram(Telegram):
         if name in self.failing and bot_lookup:
             self.calls.append((name, parameters))
             return Response({"ok": False, "error_code": 500, "description": "Internal Server Error"}, 500)
+        if name == "decisions":
+            self.calls.append((name, parameters))
+            payload = json.dumps(
+                {"answers": [{"name": "spam", "type": "predicate", "probability": getattr(self, "probability", 1)}]}
+            ).encode()
+
+            async def read_body() -> bytes:
+                return payload
+
+            return StreamingResponse(read_body, asyncio.Event())
         if name == "getChat":
             self.calls.append((name, parameters))
             handle = str(parameters["chat_id"]).removeprefix("@").casefold()
@@ -120,8 +132,10 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         return [call["message_id"] for call in self.telegram.calls_named("deleteMessage")]
 
     async def test_campaign_marker_records_an_outside_bot_for_its_chat(self) -> None:
+        self.moderator.models = (MODEL,)
         marker = f"@{PROMOTED} campaign_001 g17978074337429570988e"
         self.assertEqual(await self._deliver(signature_update(710, 97, marker)), 200)
+        self.assertEqual(self.telegram.calls_named("decisions"), [])
         self.assertEqual(await self._recorded(), [(CHAT, PROMOTED)])
 
     async def test_recorded_handle_moderates_later_mentions_in_its_chat(self) -> None:
@@ -136,8 +150,10 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self._deleted(), [97])
 
     async def test_start_payload_records_each_outside_bot_but_never_this_bot(self) -> None:
+        self.moderator.models = (MODEL,)
         update = signature_update(710, 97, "/start 501 @Example_One_Bot @example_two_bot @test_bot")
         self.assertEqual(await self._deliver(update), 200)
+        self.assertEqual(self.telegram.calls_named("decisions"), [])
         self.assertEqual(await self._recorded(), [(CHAT, "example_one_bot"), (CHAT, "example_two_bot")])
 
     async def test_four_candidates_are_all_recorded(self) -> None:
@@ -180,10 +196,66 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._deliver(update), 200)
         self.assertEqual(await self._recorded(), [(CHAT, PROMOTED)])
 
-    async def test_bulk_ad_template_records_its_handle(self) -> None:
+    async def test_bulk_ad_waits_for_model_and_keeps_message_when_not_spam(self) -> None:
+        self.moderator.models = (MODEL,)
+        self.telegram.probability = 0
         text = f"承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @{PROMOTED}"
         self.assertEqual(await self._deliver(signature_update(710, 97, text)), 200)
+        self.assertEqual(len(self.telegram.calls_named("decisions")), 1)
+        self.assertEqual(self._deleted(), [])
+        self.assertEqual(await self._recorded(), [])
+
+    async def test_bulk_ad_without_model_leaves_message_visible(self) -> None:
+        text = f"承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @{PROMOTED}"
+        self.assertEqual(await self._deliver(signature_update(710, 97, text)), 200)
+        self.assertEqual(self.telegram.calls_named("decisions"), [])
+        self.assertEqual(self._deleted(), [])
+        self.assertEqual(await self._recorded(), [])
+
+    async def test_bulk_ad_profile_match_still_requires_non_spam_model_result(self) -> None:
+        self.moderator.models = (MODEL,)
+        profile_calls = 0
+        model_calls = 0
+
+        async def profile_match(*_: object, **__: object) -> bool:
+            nonlocal profile_calls
+            profile_calls += 1
+            return True
+
+        async def spam_probability(*_: object, **__: object) -> float:
+            nonlocal model_calls
+            model_calls += 1
+            return 0
+
+        with (
+            patch("anti_fwd_spam.tasks.ModelTasks._profile_match", new=profile_match),
+            patch("anti_fwd_spam.tasks.spam_probability", new=spam_probability),
+        ):
+            text = f"承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @{PROMOTED}"
+            self.assertEqual(await self._deliver(signature_update(710, 97, text)), 200)
+
+        self.assertEqual(profile_calls, 1)
+        self.assertEqual(model_calls, 1)
+        self.assertEqual(self.telegram.calls_named("decisions"), [])
+        self.assertEqual(self._deleted(), [])
+        self.assertEqual(await self._recorded(), [])
+
+    async def test_bulk_ad_model_spam_records_only_after_deletion(self) -> None:
+        self.moderator.models = (MODEL,)
+        text = f"承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @{PROMOTED}"
+        self.assertEqual(await self._deliver(signature_update(710, 97, text)), 200)
+        self.assertEqual(len(self.telegram.calls_named("decisions")), 1)
+        self.assertEqual(self._deleted(), [97])
         self.assertEqual(await self._recorded(), [(CHAT, PROMOTED)])
+
+    async def test_bulk_ad_model_deletion_failure_does_not_record(self) -> None:
+        self.moderator.models = (MODEL,)
+        self.telegram.faults.add("deleteMessage")
+        text = f"承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @{PROMOTED}"
+        self.assertEqual(await self._deliver(signature_update(710, 97, text)), 200)
+        self.assertEqual(self._deleted(), [97])
+        self.assertIn(97, self.telegram.messages)
+        self.assertEqual(await self._recorded(), [])
 
     async def test_handle_without_bot_suffix_is_not_recorded(self) -> None:
         self.assertEqual(await self._deliver(signature_update(710, 97, "@group_admin campaign_1")), 200)

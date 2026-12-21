@@ -133,7 +133,6 @@ BULK_AD_OFFER_RE = re.compile(r"\A承接广\*告\*戴\*發\uff0c十万精准各�
 # names the promoted account. Other rules match text in which a nearby handle can
 # be unrelated, such as an ordinary @bot mention, so they never add handles.
 SIGNATURE_PATTERNS = (CAMPAIGN_MARKER_RE, START_PAYLOAD_RE, BULK_AD_OFFER_RE)
-SIGNATURE_HANDLE_RE = re.compile(r"@([A-Za-z0-9_]{4,32})")
 
 # Whole-message signatures stay out of shared contact and profile checks.
 AUTHORED_SPAM_PATTERNS = (

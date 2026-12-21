@@ -23,8 +23,6 @@ from .rules import (
     REPEATED_SYMBOLS_RE,
     SEXUAL_ENDORSEMENT_RE,
     SEXUAL_RESOURCE_RE,
-    SIGNATURE_HANDLE_RE,
-    SIGNATURE_PATTERNS,
     SPAM_PATTERNS,
 )
 
@@ -55,18 +53,6 @@ def matches_spam_pattern(message: dict[str, object], *, mention_template: bool =
     return any(
         isinstance(text := message.get(field), str) and any(pattern.search(text) for pattern in authored)
         for field in ("text", "caption")
-    )
-
-
-def signature_handles(message: dict[str, object]) -> frozenset[str]:
-    """Collect lowercase @handles inside campaign-signature matches in the current text and caption."""
-    return frozenset(
-        handle.casefold()
-        for field in ("text", "caption")
-        if isinstance(text := message.get(field), str)
-        for pattern in SIGNATURE_PATTERNS
-        for match in pattern.finditer(text)
-        for handle in SIGNATURE_HANDLE_RE.findall(match.group())
     )
 
 

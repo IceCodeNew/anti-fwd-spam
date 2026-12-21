@@ -35,12 +35,12 @@ from .policy import (
     only_mentions_bot,
     parse_update,
     reply_target,
-    signature_handles,
     single_joiner,
     sticker_set_name,
     sticker_unique_id,
 )
 from .reporting import Reporting, ReportingPlugin
+from .rules import SIGNATURE_PATTERNS
 from .sources import command_argument, replied_source, resolve_source, sticker_set_argument
 from .tasks import ModelTasks, enrich_profiles
 from .telegram import DeleteOutcome, Fetch, TelegramError, call_method, delete_message
@@ -93,6 +93,35 @@ def _mention_usernames(message: dict[str, object]) -> frozenset[str]:
             username = mention_username(message.get(text_field), entity)
             if username is not None:
                 usernames.add(username.casefold())
+    return frozenset(usernames)
+
+
+def _utf16_length(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _signature_mentions(message: dict[str, object]) -> frozenset[str]:
+    """Collect usernames of mention entities that lie inside a campaign-signature match."""
+    usernames = set()
+    for text_field, entity_field in (("text", "entities"), ("caption", "caption_entities")):
+        text, entities = message.get(text_field), message.get(entity_field)
+        if not isinstance(text, str) or not isinstance(entities, list):
+            continue
+        # Telegram entity offsets count UTF-16 code units, unlike Python string indexes.
+        spans = [
+            (_utf16_length(text[: match.start()]), _utf16_length(text[: match.end()]))
+            for pattern in SIGNATURE_PATTERNS
+            for match in pattern.finditer(text)
+        ]
+        for entity in entities:
+            if not isinstance(entity, dict):
+                continue
+            offset, length = entity.get("offset"), entity.get("length")
+            inside = type(offset) is int and type(length) is int
+            if inside and any(start <= offset and offset + length <= end for start, end in spans):
+                username = mention_username(text, entity)
+                if username is not None:
+                    usernames.add(username.casefold())
     return frozenset(usernames)
 
 
@@ -1009,8 +1038,7 @@ class Moderator:
         failure is logged rather than retried: the moderation is final, and a 503 would replay it
         only to add a secondary entry.
         """
-        message = update.message
-        candidates = (signature_handles(message) & _mention_usernames(message)) - {self.bot_username.casefold()}
+        candidates = _signature_mentions(update.message) - {self.bot_username.casefold()}
         handles = frozenset(
             [handle for handle in sorted(candidates) if await self._is_outside_bot(update.chat_id, handle)]
         )

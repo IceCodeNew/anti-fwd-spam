@@ -53,7 +53,9 @@ def _entities(text: str) -> list[dict[str, object]]:
         end = start + 1
         while end < len(text) and text[end].isascii() and (text[end].isalnum() or text[end] == "_"):
             end += 1
-        entities.append({"type": "mention", "offset": start, "length": end - start})
+        offset = len(text[:start].encode("utf-16-le")) // 2
+        length = len(text[start:end].encode("utf-16-le")) // 2
+        entities.append({"type": "mention", "offset": offset, "length": length})
         start = text.find("@", end)
     return entities
 
@@ -146,6 +148,22 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_handle_outside_the_signature_is_not_recorded(self) -> None:
         update = signature_update(710, 97, f"@{PROMOTED} campaign_001 ask @example_one_bot")
+        self.assertEqual(await self._deliver(update), 200)
+        self.assertEqual(await self._recorded(), [(CHAT, PROMOTED)])
+
+    async def test_plain_handle_inside_signature_is_not_recorded(self) -> None:
+        text = f"@{PROMOTED} campaign_001 also @{PROMOTED}"
+        update = signature_update(710, 97, text)
+        message = update["message"]
+        assert isinstance(message, dict)
+        message["entities"] = _entities(text)[1:]
+        self.assertEqual(await self._deliver(update), 200)
+        self.assertEqual(self._deleted(), [97])
+        self.assertEqual(await self._recorded(), [])
+
+    async def test_signature_after_astral_characters_is_recorded(self) -> None:
+        flames = "\U0001f525" * 20
+        update = signature_update(710, 97, f"{flames} @{PROMOTED} campaign_001")
         self.assertEqual(await self._deliver(update), 200)
         self.assertEqual(await self._recorded(), [(CHAT, PROMOTED)])
 

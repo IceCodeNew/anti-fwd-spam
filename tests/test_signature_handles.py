@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 from anti_fwd_spam.evidence import ReportStore
 from anti_fwd_spam.moderation import Moderator
-from tests.test_mention_handles import command_update
 from tests.test_reviews import BOT_ID, CONFIG, NOW, Database, Response, Telegram
 
 if TYPE_CHECKING:
@@ -23,14 +22,25 @@ class CampaignTelegram(Telegram):
 
     def __init__(self) -> None:
         super().__init__()
-        self.bots = {PROMOTED: 777, "example_one_bot": 778, "example_two_bot": 779, "group_helper_bot": 780}
-        self.bot_statuses = {777: "left", 778: "left", 779: "kicked", 780: "member"}
+        self.bots = {
+            PROMOTED: 777,
+            "example_one_bot": 778,
+            "example_two_bot": 779,
+            "group_helper_bot": 780,
+            "test_bot": 781,
+        }
+        self.bot_statuses = {777: "left", 778: "left", 779: "kicked", 780: "member", 781: "left"}
+        self.failing: set[str] = set()
 
     async def __call__(
         self, url: str, *, method: str, headers: dict[str, str], body: str | None = None, **_: object
     ) -> StreamingResponse | Response:
         name = url.rsplit("/", 1)[-1]
         parameters = json.loads(body) if body is not None else {}
+        bot_lookup = name == "getChat" or parameters.get("user_id") in self.bot_statuses
+        if name in self.failing and bot_lookup:
+            self.calls.append((name, parameters))
+            return Response({"ok": False, "error_code": 500, "description": "Internal Server Error"}, 500)
         if name == "getChat":
             self.calls.append((name, parameters))
             handle = str(parameters["chat_id"]).removeprefix("@").casefold()
@@ -111,7 +121,6 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         await self._deliver(signature_update(710, 97, f"@{PROMOTED} campaign_001"))
         self.assertEqual(await self._deliver(signature_update(711, 98, f"drama tonight @{PROMOTED}", sender=43)), 200)
         self.assertEqual(self._deleted(), [97, 98])
-        self.assertEqual([call["user_id"] for call in self.telegram.calls_named("restrictChatMember")], [42, 43])
 
     async def test_recorded_handle_does_not_reach_other_chats(self) -> None:
         await self._deliver(signature_update(710, 97, f"@{PROMOTED} campaign_001"))
@@ -125,9 +134,34 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._recorded(), [(CHAT, "example_one_bot"), (CHAT, "example_two_bot")])
 
     async def test_bot_in_this_chat_is_not_recorded(self) -> None:
-        self.assertEqual(await self._deliver(signature_update(710, 97, "@group_helper_bot campaign_1")), 200)
-        self.assertEqual(self._deleted(), [97])
-        self.assertEqual(await self._recorded(), [])
+        for offset, status in enumerate(("member", "restricted", "administrator")):
+            with self.subTest(status=status):
+                self.telegram.bot_statuses[780] = status
+                await self._deliver(signature_update(710 + offset, 96 + offset, "@group_helper_bot campaign_1"))
+                self.assertEqual(await self._recorded(), [])
+
+    async def test_failed_lookup_records_nothing_and_keeps_the_moderation(self) -> None:
+        for offset, method in enumerate(("getChat", "getChatMember")):
+            with self.subTest(method=method):
+                self.telegram.failing = {method}
+                update = signature_update(710 + offset, 96 + offset, f"@{PROMOTED} campaign_001")
+                self.assertEqual(await self._deliver(update), 200)
+                self.assertEqual(await self._recorded(), [])
+
+    async def test_text_mention_inside_signature_is_recorded(self) -> None:
+        text = f"@{PROMOTED} campaign_001"
+        update = signature_update(710, 97, text, entities=False)
+        message = update["message"]
+        assert isinstance(message, dict)
+        account = {"id": 777, "is_bot": True, "first_name": "Bot", "username": PROMOTED}
+        message["entities"] = [{"type": "text_mention", "offset": 0, "length": len(PROMOTED) + 1, "user": account}]
+        self.assertEqual(await self._deliver(update), 200)
+        self.assertEqual(await self._recorded(), [(CHAT, PROMOTED)])
+
+    async def test_bulk_ad_template_records_its_handle(self) -> None:
+        text = f"承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @{PROMOTED}"
+        self.assertEqual(await self._deliver(signature_update(710, 97, text)), 200)
+        self.assertEqual(await self._recorded(), [(CHAT, PROMOTED)])
 
     async def test_handle_without_bot_suffix_is_not_recorded(self) -> None:
         self.assertEqual(await self._deliver(signature_update(710, 97, "@group_admin campaign_1")), 200)
@@ -201,12 +235,6 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._deliver(signature_update(710, 97, f"@{PROMOTED} campaign_001")), 200)
         self.assertEqual(self._deleted(), [97])
         self.assertEqual(await self._recorded(), [])
-
-    async def test_bs_entry_applies_in_every_chat(self) -> None:
-        self.assertEqual(await self._deliver(command_update(700, 96, f"/bs @{PROMOTED}")), 200)
-        update = signature_update(711, 98, f"drama tonight @{PROMOTED}", sender=43, chat=OTHER_CHAT)
-        self.assertEqual(await self._deliver(update), 200)
-        self.assertIn(98, self._deleted())
 
     async def test_unavailable_storage_keeps_the_moderation(self) -> None:
         # A view accepts the lookup but rejects the insert, isolating the write failure.

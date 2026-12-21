@@ -85,8 +85,10 @@ SELECT set_name, added_at FROM blacklisted_sticker_sets
 WHERE bot_id = 123456789 ORDER BY set_name;
 SELECT file_unique_id, added_at FROM blacklisted_stickers
 WHERE bot_id = 123456789 ORDER BY file_unique_id;
-SELECT handle, origin, added_at FROM blacklisted_mention_handles
+SELECT handle, added_at FROM blacklisted_mention_handles
 WHERE bot_id = 123456789 ORDER BY handle;
+SELECT chat_id, handle, added_at FROM signature_mention_handles
+WHERE bot_id = 123456789 ORDER BY chat_id, handle;
 ```
 
 Remove only the rule you intend to change:
@@ -102,11 +104,13 @@ DELETE FROM blacklisted_mention_handles
 WHERE bot_id = 123456789 AND handle = 'example_handle';
 ```
 
-Mention handles are stored in lowercase without the leading `@`. The `origin` column is `command` for `/bs` entries and `signature` for handles added automatically from a campaign signature. To remove every automatic entry, run:
+Mention handles are stored in lowercase without the leading `@`. `blacklisted_mention_handles` holds `/bs` entries, which apply in every chat. `signature_mention_handles` holds bot handles recorded automatically from campaign signatures, each for one chat. Removing automatic entries never touches `/bs` entries. To remove one automatic entry, or every automatic entry for a chat, run:
 
 ```sql
-DELETE FROM blacklisted_mention_handles
-WHERE bot_id = 123456789 AND origin = 'signature';
+DELETE FROM signature_mention_handles
+WHERE bot_id = 123456789 AND chat_id = -1001234567890 AND handle = 'example_bot';
+DELETE FROM signature_mention_handles
+WHERE bot_id = 123456789 AND chat_id = -1001234567890;
 ```
 
 Manual database removal affects future filtering. Lift an existing Telegram restriction separately. Only a listed reporter's `/allow` also removes account and source blacklist entries. Cleanup retries never repeat a confirmed recovery. If the command reports uncertain recovery, inspect membership and permissions before you send a new command. The old request will not blindly repeat a permission-changing operation. Keep member information private when you view or export D1 data.

@@ -57,6 +57,9 @@ PUBLIC_PROFILE_HOSTS = frozenset({"t.me", "telegram.me"})
 
 MAX_PROFILE_HANDLES = 3
 
+# Each signature candidate costs up to two Bot API calls before the webhook answers.
+MAX_SIGNATURE_CANDIDATES = 4
+
 MAX_PROFILE_BIO_BYTES = 4096
 
 MAX_PROFILE_TEXT = 512

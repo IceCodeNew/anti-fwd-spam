@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from .actions import ADMIN_STATUSES, Actions, AppResponse, BanTarget, user_id
 from .constants import (
     ESTABLISHED_SPAM_THRESHOLD,
+    MAX_SIGNATURE_CANDIDATES,
     MAX_TELEGRAM_ID,
     MODEL_CONTENT_FIELDS,
     MODEL_TIMEOUT_SECONDS,
@@ -1036,9 +1037,12 @@ class Moderator:
         only a handle that has Telegram's required bot suffix and resolves to an account that is
         not in this chat qualifies; this chat's members and administrators never do. A storage
         failure is logged rather than retried: the moderation is final, and a 503 would replay it
-        only to add a secondary entry.
+        only to add a secondary entry. A message naming more candidates than any observed campaign
+        records nothing, so one message cannot fan out into many Bot API calls.
         """
         candidates = _signature_mentions(update.message) - {self.bot_username.casefold()}
+        if len(candidates) > MAX_SIGNATURE_CANDIDATES:
+            return
         handles = frozenset(
             [handle for handle in sorted(candidates) if await self._is_outside_bot(update.chat_id, handle)]
         )

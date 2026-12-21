@@ -133,6 +133,12 @@ class SignatureHandleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self._deliver(update), 200)
         self.assertEqual(await self._recorded(), [(CHAT, "example_one_bot"), (CHAT, "example_two_bot")])
 
+    async def test_too_many_candidates_record_nothing_without_lookups(self) -> None:
+        bots = " ".join(f"@flood{index}_bot" for index in range(5))
+        self.assertEqual(await self._deliver(signature_update(710, 97, f"/start 1 {bots}")), 200)
+        self.assertEqual(self._deleted(), [97])
+        self.assertEqual(self.telegram.calls_named("getChat"), [])
+
     async def test_bot_in_this_chat_is_not_recorded(self) -> None:
         for offset, status in enumerate(("member", "restricted", "administrator")):
             with self.subTest(status=status):

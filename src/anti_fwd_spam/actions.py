@@ -75,6 +75,10 @@ class AppResponse:
     needs_confirmation: bool = False
 
 
+_ALLOW_SUPERSEDED = AppResponse(200, "allow superseded by newer moderation; check membership", needs_confirmation=True)
+_LATE_BAN_CONFIRMATION = AppResponse(200, "late ban needs membership confirmation", needs_confirmation=True)
+
+
 @dataclass(frozen=True, slots=True)
 class BanTarget:
     """An account and its cleanup boundary in one chat.
@@ -182,7 +186,7 @@ class Actions:
         if await self.store.command_source(*key) != identifier or saved.moderation_result not in ALLOW_MARKERS:
             return AppResponse(503, "allow request not saved; retry pending")
         if await self._allow_superseded(identifier, update.chat_id, update_id):
-            return AppResponse(200, "allow superseded by newer moderation; check membership", needs_confirmation=True)
+            return _ALLOW_SUPERSEDED
         if saved.moderation_result == ACCESS_RECOVERING:
             return AppResponse(200, "recovery uncertain; check membership", needs_confirmation=True)
         if saved.moderation_result == ALLOW_REQUESTED:
@@ -192,7 +196,7 @@ class Actions:
         if await self._allow_superseded(identifier, update.chat_id, update_id) or not await self.store.complete_allow(
             self.bot_id, identifier, update_id, remove_blacklist=global_cleanup
         ):
-            return AppResponse(200, "allow superseded by newer moderation; check membership", needs_confirmation=True)
+            return _ALLOW_SUPERSEDED
         return AppResponse(200, ALLOWED)
 
     async def _allow_superseded(self, identifier: int, chat_id: int, update_id: int) -> bool:
@@ -217,13 +221,13 @@ class Actions:
                 else AppResponse(200, "recovery uncertain or superseded; check membership", needs_confirmation=True)
             )
         if await self._allow_superseded(identifier, update.chat_id, update_id):
-            return AppResponse(200, "allow superseded by newer moderation; check membership", needs_confirmation=True)
+            return _ALLOW_SUPERSEDED
         if status in {"restricted", "kicked"} and not await self._send_access_recovery(
             update.chat_id, identifier, status, key
         ):
             return AppResponse(503, "membership recovery failed; retry pending")
         if await self._allow_superseded(identifier, update.chat_id, update_id):
-            return AppResponse(200, "allow superseded by newer moderation; check membership", needs_confirmation=True)
+            return _ALLOW_SUPERSEDED
         await self.store.confirm_unban(*key)
         return None
 
@@ -470,7 +474,7 @@ class Actions:
         if allow_id is None:
             return None
         if await self.store.later_confirmed_ban(self.bot_id, identifier, chat_id, allow_id):
-            return AppResponse(200, "late ban needs membership confirmation", needs_confirmation=True)
+            return _LATE_BAN_CONFIRMATION
         try:
             result = await call_method(
                 self.fetcher,
@@ -479,10 +483,8 @@ class Actions:
                 {"chat_id": chat_id, "user_id": identifier, "only_if_banned": True},
             )
         except TelegramError:
-            return AppResponse(200, "late ban needs membership confirmation", needs_confirmation=True)
-        if result is not True:
-            return AppResponse(200, "late ban needs membership confirmation", needs_confirmation=True)
-        return AppResponse(200, "older ban cancelled by allow")
+            result = False
+        return AppResponse(200, "older ban cancelled by allow") if result is True else _LATE_BAN_CONFIRMATION
 
     async def _ban(
         self,

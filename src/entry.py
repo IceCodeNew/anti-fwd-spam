@@ -53,8 +53,9 @@ class Default(WorkerEntrypoint):
         ):
             return _response(AppResponse(500, "invalid BOT_USERNAME configuration"))
         path = urlsplit(request.url).path
+        moderator = Moderator(config, fetch, ReportStore(getattr(self.env, "REPORTS", None)), bot_username, models)
         if path in REVIEW_PATHS:
-            return await self._review(request, config, bot_username, path)
+            return await self._review(request, config, moderator, path)
         rejection = _reject_request(request, config.webhook_secret)
         if rejection is not None:
             return _response(rejection)
@@ -63,13 +64,6 @@ class Default(WorkerEntrypoint):
         except ValueError:
             return _response(AppResponse(413, "update too large"))
 
-        moderator = Moderator(
-            config,
-            fetch,
-            ReportStore(getattr(self.env, "REPORTS", None)),
-            bot_username,
-            models,
-        )
         app_response = await moderator.process(request.headers.get("content-type"), body)
         if moderator.background is not None:
             self.ctx.waitUntil(moderator.background)
@@ -77,7 +71,7 @@ class Default(WorkerEntrypoint):
             logging.getLogger(__name__).warning("Moderation outcome: %s", app_response.body)
         return _response(app_response)
 
-    async def _review(self, request: Request, config: Config, bot_username: str, path: str) -> Response:
+    async def _review(self, request: Request, config: Config, moderator: Moderator, path: str) -> Response:
         """Serve the optional review endpoints that expose unlisted reports to an external reviewer."""
         secret = config.review_secret
         if secret is None:
@@ -85,13 +79,6 @@ class Default(WorkerEntrypoint):
         provided = request.headers.get("x-review-secret")
         if provided is None or not provided.isascii() or not hmac.compare_digest(provided, secret):
             return _json_response(401, {"error": "unauthorized"})
-        moderator = Moderator(
-            config,
-            fetch,
-            ReportStore(getattr(self.env, "REPORTS", None)),
-            bot_username,
-            self._get_models(),
-        )
         if path == "/reviews/instructions":
             return _review_instructions(request)
         if path in {"/reviews/pending", "/reviews/samples"}:

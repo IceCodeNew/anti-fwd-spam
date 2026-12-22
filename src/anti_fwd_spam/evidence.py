@@ -71,21 +71,23 @@ class ReportStore:
         """Bind the request's D1 database."""
         self.database = database
 
+    async def _first(self, sql: str, *params: object) -> Any:  # noqa: ANN401 - D1 rows are untyped JavaScript proxies.
+        with storage_errors():
+            return await self.database.prepare(sql).bind(*params).first()
+
     async def _run(self, sql: str, *params: object) -> None:
         with storage_errors():
             await self.database.prepare(sql).bind(*params).run()
 
     async def _exists(self, sql: str, *params: object) -> bool:
-        with storage_errors():
-            return (await self.database.prepare(sql).bind(*params).first()) is not None
+        return (await self._first(sql, *params)) is not None
 
     async def _all(self, sql: str, *params: object) -> list[Any]:
         with storage_errors():
             return list((await self.database.prepare(sql).bind(*params).all()).results)
 
     async def _first_int(self, sql: str, column: str, *params: object) -> int | None:
-        with storage_errors():
-            row = await self.database.prepare(sql).bind(*params).first()
+        row = await self._first(sql, *params)
         value = getattr(row, column, None) if row is not None else None
         return int(value) if value is not None else None
 
@@ -285,14 +287,12 @@ class ReportStore:
                 ).bind(ALLOWED, *key, ALLOWED),
             ]
             await self.database.batch(statements)
-            row = (
-                await self.database.prepare(
-                    "SELECT response_status FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = 0"
-                )
-                .bind(*key)
-                .first()
-            )
-        return row is not None and row.response_status == HTTPStatus.OK
+        status = await self._first_int(
+            "SELECT response_status FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = 0",
+            "response_status",
+            *key,
+        )
+        return status == HTTPStatus.OK
 
     async def add_source(self, source_id: int, *, bot_id: int, update_id: int) -> None:
         """Persist a source once unless a newer allow command fenced this registration."""
@@ -526,15 +526,13 @@ class ReportStore:
             raw_json,
             int(local_ban),
         )
-        with storage_errors():
-            row = await (
-                self.database.prepare(
-                    "SELECT response_status, response_body, moderation_result, ban_claimed, local_ban, received_at "
-                    "FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = ?"
-                )
-                .bind(bot_id, update_id, subject_id)
-                .first()
-            )
+        row = await self._first(
+            "SELECT response_status, response_body, moderation_result, ban_claimed, local_ban, received_at "
+            "FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = ?",
+            bot_id,
+            update_id,
+            subject_id,
+        )
         return StoredReport(
             int(row.response_status) if row.response_status is not None else None,
             str(row.response_body or ""),
@@ -585,28 +583,23 @@ class ReportStore:
 
     async def review(self, bot_id: int, update_id: int, now: int) -> PendingReview | None:
         """Expired reviews must be inaccessible even when scheduled cleanup falls behind."""
-        with storage_errors():
-            row = await (
-                self.database.prepare(
-                    "SELECT update_id, chat_id, target_message_id, target_sender_id, reporter_id, "
-                    "payload_json, created_at, resolved_at, outcome FROM pending_reviews "
-                    "WHERE bot_id = ? AND update_id = ? AND expires_at > ?"
-                )
-                .bind(bot_id, update_id, now)
-                .first()
-            )
+        row = await self._first(
+            "SELECT update_id, chat_id, target_message_id, target_sender_id, reporter_id, "
+            "payload_json, created_at, resolved_at, outcome FROM pending_reviews "
+            "WHERE bot_id = ? AND update_id = ? AND expires_at > ?",
+            bot_id,
+            update_id,
+            now,
+        )
         return _pending_review(row) if row is not None else None
 
     async def report_json(self, bot_id: int, update_id: int) -> str | None:
         """Read one stored report update so a review verdict can replay it as a listed report."""
-        with storage_errors():
-            row = await (
-                self.database.prepare(
-                    "SELECT raw_update FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = 0"
-                )
-                .bind(bot_id, update_id)
-                .first()
-            )
+        row = await self._first(
+            "SELECT raw_update FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = 0",
+            bot_id,
+            update_id,
+        )
         return str(row.raw_update) if row is not None else None
 
     async def resolve_review(self, bot_id: int, update_id: int, *, verdict: str, outcome: str, now: int) -> bool:

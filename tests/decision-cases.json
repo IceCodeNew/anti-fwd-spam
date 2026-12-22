@@ -2223,5 +2223,51 @@
       "kind": "synthetic negative control",
       "notes": "Merchant collection bookkeeping; not recruitment."
     }
+  },
+  {
+    "name": "transliterated-collect-money-prosperity-hook",
+    "category": "payment-laundering",
+    "spam": true,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "晚上好，来収马尼过肥年啦"
+    },
+    "source": {
+      "date": "2026-12-22",
+      "kind": "review sample transcription",
+      "notes": "Transliterated collect-money invitation with a prosperity hook and no daily-earnings promise, payment-code wording, link or contact; identifiers removed and wording varied."
+    }
+  },
+  {
+    "name": "red-packet-new-year-greeting",
+    "category": "payment-laundering",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "晚上好，来领红包过肥年啦"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Festive red-packet greeting sharing the prosperity surface; not recruitment."
+    }
+  },
+  {
+    "name": "merchant-payment-before-new-year",
+    "category": "payment-laundering",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "老板，过年前来收一下这笔货款吧，发票我开好了"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Ordinary merchant payment collection before the new year; not recruitment."
+    }
   }
 ]

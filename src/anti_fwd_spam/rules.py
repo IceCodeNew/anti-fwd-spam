@@ -111,7 +111,7 @@ _RESOURCE_TERMS = "|".join(
 
 # One feature per line of the observed resource list; repeating a line never counts twice.
 RESOURCE_LIST_PATTERNS = tuple(
-    re.compile(pattern)
+    re.compile(pattern, re.DOTALL)
     for pattern in (
         _resource_phrase("酒", "店", "偷", "拍"),
         _resource_phrase("情", "[侣侶]", "[实實]", "[时時]", "直", "播"),

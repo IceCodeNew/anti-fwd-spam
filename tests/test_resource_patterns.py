@@ -127,6 +127,8 @@ class ResourcePatternTests(unittest.TestCase):
             "萬能檢索 千萬擁戶的選擇",
             "點我搜索 內射",
             "酒店偷拍\n情侶實時直播\n福利鸡付費門檻免費看",
+            "酒店偷拍\n暴力强奸\n福利姬付费门槛\n免费看",
+            "福利姬" + "甲" * 20 + "福利姬免费看" + "甲" * 370 + "酒店偷拍\n暴力强奸",
             RESOURCE_MESSAGE.replace("\n", "\r\n"),
         ):
             with self.subTest(text=text[:40]):

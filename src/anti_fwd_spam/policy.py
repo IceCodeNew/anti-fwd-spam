@@ -123,11 +123,13 @@ def _endorses_sexual_resource(message: dict[str, object]) -> bool:
 
 
 def _matches_resource_list(text: str) -> bool:
-    starts = sorted(
-        (match.start(), index)
-        for index, pattern in enumerate(RESOURCE_LIST_PATTERNS)
-        for match in pattern.finditer(text)
-    )
+    starts: list[tuple[int, int]] = []
+    for index, pattern in enumerate(RESOURCE_LIST_PATTERNS):
+        offset = 0
+        while (match := pattern.search(text, offset)) is not None:
+            starts.append((match.start(), index))
+            offset = match.start() + 1
+    starts.sort()
     for position, (start, _) in enumerate(starts):
         seen: set[int] = set()
         for other_start, index in starts[position:]:

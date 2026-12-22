@@ -45,6 +45,19 @@ for (const context of ['same_chat', 'external', 'quote']) {
     assert.equal(telegram.has(81), true);
     assert.equal(telegram.canSend(22), true);
     assert.equal(model.state, null);
+
+    await setBindings({ EXPERIENTIAL_API_KEY: 'test-model-key' });
+    model.probability = 0.90;
+    const approved = referenced({ ...message(82), text: bulkOffer }, context);
+    telegram.send(approved);
+    assert.equal((await dispatch({ update_id: 2, message: approved })).status, 200);
+    assert.equal(model.state.message.text, bulkOffer);
+    assert.equal(telegram.has(82), false);
+    assert.equal(telegram.has(80), true);
+    assert.equal(telegram.has(70), true);
+    assert.equal(telegram.canSend(22), false);
+    assert.equal(telegram.canJoin(22), true);
+    assert.equal((await database.prepare('SELECT COUNT(*) AS n FROM blacklisted_users').first()).n, 0);
   });
 }
 

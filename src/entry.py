@@ -53,9 +53,8 @@ class Default(WorkerEntrypoint):
         ):
             return _response(AppResponse(500, "invalid BOT_USERNAME configuration"))
         path = urlsplit(request.url).path
-        moderator = Moderator(config, fetch, ReportStore(getattr(self.env, "REPORTS", None)), bot_username, models)
         if path in REVIEW_PATHS:
-            return await self._review(request, config, moderator, path)
+            return await self._review(request, config, bot_username, models, path)
         rejection = _reject_request(request, config.webhook_secret)
         if rejection is not None:
             return _response(rejection)
@@ -64,6 +63,7 @@ class Default(WorkerEntrypoint):
         except ValueError:
             return _response(AppResponse(413, "update too large"))
 
+        moderator = self._moderator(config, bot_username, models)
         app_response = await moderator.process(request.headers.get("content-type"), body)
         if moderator.background is not None:
             self.ctx.waitUntil(moderator.background)
@@ -71,7 +71,17 @@ class Default(WorkerEntrypoint):
             logging.getLogger(__name__).warning("Moderation outcome: %s", app_response.body)
         return _response(app_response)
 
-    async def _review(self, request: Request, config: Config, moderator: Moderator, path: str) -> Response:
+    def _moderator(self, config: Config, bot_username: str, models: tuple[ModelConfig, ...]) -> Moderator:
+        return Moderator(config, fetch, ReportStore(getattr(self.env, "REPORTS", None)), bot_username, models)
+
+    async def _review(
+        self,
+        request: Request,
+        config: Config,
+        bot_username: str,
+        models: tuple[ModelConfig, ...],
+        path: str,
+    ) -> Response:
         """Serve the optional review endpoints that expose unlisted reports to an external reviewer."""
         secret = config.review_secret
         if secret is None:
@@ -81,6 +91,7 @@ class Default(WorkerEntrypoint):
             return _json_response(401, {"error": "unauthorized"})
         if path == "/reviews/instructions":
             return _review_instructions(request)
+        moderator = self._moderator(config, bot_username, models)
         if path in {"/reviews/pending", "/reviews/samples"}:
             return await _review_list(request, moderator, path)
         if request.method is not HTTPMethod.POST:

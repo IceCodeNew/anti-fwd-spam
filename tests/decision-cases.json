@@ -2177,5 +2177,97 @@
       "kind": "synthetic boundary control",
       "notes": "Game earnings in external quote."
     }
+  },
+  {
+    "name": "homophone-collect-funds-daily-earnings",
+    "category": "payment-laundering",
+    "spam": true,
+    "message": {
+      "from": {
+        "first_name": "淦活🈶寺找硪"
+      },
+      "text": "莱收点资  壹天三钎"
+    },
+    "source": {
+      "date": "2026-12-21",
+      "kind": "listed sample transcription",
+      "notes": "Homophone-obfuscated invitation to collect funds with a daily-earnings promise and no payment-code wording, link or contact; nickname also homophone-obfuscated. Sender, group and reporter identifiers removed; wording varied from the original sample."
+    }
+  },
+  {
+    "name": "salary-arrival-bookkeeping",
+    "category": "payment-laundering",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "今天工资到账三千，记一下账，这个月房租有着落了"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Personal salary bookkeeping sharing the daily-amount surface; not recruitment."
+    }
+  },
+  {
+    "name": "merchant-daily-collection-check",
+    "category": "payment-laundering",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "店里今天收了三千多，帮我查一下账对不对"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Merchant collection bookkeeping; not recruitment."
+    }
+  },
+  {
+    "name": "transliterated-collect-money-prosperity-hook",
+    "category": "payment-laundering",
+    "spam": true,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "晚上好，来収马尼过肥年啦"
+    },
+    "source": {
+      "date": "2026-12-22",
+      "kind": "review sample transcription",
+      "notes": "Transliterated collect-money invitation with a prosperity hook and no daily-earnings promise, payment-code wording, link or contact; identifiers removed and wording varied."
+    }
+  },
+  {
+    "name": "red-packet-new-year-greeting",
+    "category": "payment-laundering",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "晚上好，来领红包过肥年啦"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Festive red-packet greeting sharing the prosperity surface; not recruitment."
+    }
+  },
+  {
+    "name": "merchant-payment-before-new-year",
+    "category": "payment-laundering",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "老板，过年前来收一下这笔货款吧，发票我开好了"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Ordinary merchant payment collection before the new year; not recruitment."
+    }
   }
 ]

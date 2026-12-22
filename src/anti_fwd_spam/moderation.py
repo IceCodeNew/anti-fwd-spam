@@ -98,8 +98,35 @@ def _mention_usernames(message: dict[str, object]) -> frozenset[str]:
     return frozenset(usernames)
 
 
-def _utf16_length(text: str) -> int:
-    return len(text.encode("utf-16-le")) // 2
+def _parse_json_dict(raw: str) -> dict[str, object]:
+    try:
+        parsed = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _is_referenced(message: dict[str, object]) -> bool:
+    return (
+        reply_target(message) is not None
+        or isinstance(message.get("external_reply"), dict)
+        or isinstance(message.get("quote"), dict)
+    )
+
+
+def _is_bot_sender(message: dict[str, object]) -> bool:
+    sender = message.get("from")
+    return isinstance(sender, dict) and sender.get("is_bot") is True and "sender_chat" not in message
+
+
+def _sticker_identity(message: dict[str, object] | None) -> tuple[str, bool] | None:
+    if message is None:
+        return None
+    if set_name := sticker_set_name(message):
+        return set_name, True
+    if unique_id := sticker_unique_id(message):
+        return unique_id, False
+    return None
 
 
 def _signature_mentions(message: dict[str, object]) -> frozenset[str]:
@@ -111,7 +138,7 @@ def _signature_mentions(message: dict[str, object]) -> frozenset[str]:
             continue
         # Telegram entity offsets count UTF-16 code units, unlike Python string indexes.
         spans = [
-            (_utf16_length(text[: match.start()]), _utf16_length(text[: match.end()]))
+            (len(text[: match.start()].encode("utf-16-le")) // 2, len(text[: match.end()].encode("utf-16-le")) // 2)
             for pattern in SIGNATURE_PATTERNS
             for match in pattern.finditer(text)
         ]
@@ -211,11 +238,7 @@ def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, includin
     spam_threshold: float,
     kind: str = "report",
 ) -> dict[str, object]:
-    """Shape one reported message into the bounded payload stored for external review.
-
-    ``kind`` is written on every row so a consumer never has to treat a missing
-    key as the moderation-carrying default.
-    """
+    """Shape one reported message into the bounded payload stored for external review."""
     sender_chat = target.get("sender_chat")
     sender_chat_id = sender_chat.get("id") if isinstance(sender_chat, dict) else None
     return {
@@ -234,13 +257,31 @@ def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, includin
     }
 
 
+def _pending_review_row(
+    update: TelegramUpdate,
+    target_info: BanTarget,
+    payload: dict[str, object],
+    created_at: int,
+    *,
+    outcome: str | None = None,
+) -> PendingReview:
+    return PendingReview(
+        update_id=update.update_id or 0,
+        chat_id=update.chat_id,
+        target_message_id=target_info.message_id or 0,
+        target_sender_id=target_info.user_id,
+        reporter_id=reporter_id(update),
+        payload_json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        created_at=created_at,
+        resolved_at=created_at if outcome is not None else None,
+        outcome=outcome,
+    )
+
+
 def _review_item(review: PendingReview) -> dict[str, object]:
     """Render one stored review or sample as the external review API's item shape."""
-    try:
-        payload = json.loads(review.payload_json)
-    except json.JSONDecodeError:
-        payload = {}
-    if isinstance(payload, dict) and payload:
+    payload = _parse_json_dict(review.payload_json)
+    if payload:
         # Reviews queued before per-sender thresholds used the default cutoff.
         payload.setdefault("spam_threshold", SPAM_THRESHOLD)
     return {
@@ -250,7 +291,7 @@ def _review_item(review: PendingReview) -> dict[str, object]:
         "target_sender_id": review.target_sender_id,
         "reporter_id": review.reporter_id,
         "created_at": review.created_at,
-        "payload": payload if isinstance(payload, dict) else {},
+        "payload": payload,
     }
 
 
@@ -356,7 +397,11 @@ class Moderator:
     async def process_update(self, update: TelegramUpdate) -> AppResponse:
         """Route a group message through its policies, or a private message to sample submission."""
         if not update.in_group:
-            return await self._process_private(update) if update.chat_type == "private" else AppResponse(200, "ignored")
+            return (
+                await self.reporting.dispatch(self.dm_plugins, update) or AppResponse(200, "ignored")
+                if update.chat_type == "private"
+                else AppResponse(200, "ignored")
+            )
         try:
             if "new_chat_members" in update.message:
                 return await self.check_join(update)
@@ -372,11 +417,6 @@ class Moderator:
         if sources:
             return await self.moderate_sources(update, sources, account_response)
         return account_response if account_response is not None else await self.moderate_unmatched(update)
-
-    async def _process_private(self, update: TelegramUpdate) -> AppResponse:
-        """Route a private message to sample submission; ignore everything else."""
-        response = await self.reporting.dispatch(self.dm_plugins, update)
-        return response if response is not None else AppResponse(200, "ignored")
 
     async def moderate_unmatched(self, update: TelegramUpdate) -> AppResponse:
         """Index a message without blacklist matches, then handle a report or check its content."""
@@ -440,11 +480,7 @@ class Moderator:
         target: dict[str, object] | None,
         identity: str | None,
     ) -> AppResponse | None:
-        """Refuse a /bs that targets the issuer's own message or account.
-
-        Registering or reporting yourself would blacklist and ban the person
-        using the tool, so the command is acknowledged and otherwise ignored.
-        """
+        """Refuse a /bs that targets the issuer's own message or account."""
         issuer = reporter_id(update)
         if reply_report and target is not None and user_id(target, include_bots=True) == issuer:
             return await self._finish_command(
@@ -471,8 +507,12 @@ class Moderator:
         reply_report = update.in_group and not argument and target is not None
         if update.update_id is None or (reply_report and reported_target(update) is None):
             return AppResponse(400, "invalid command")
-        set_name = sticker_set_name(target) if reply_report and target is not None else sticker_set_argument(argument)
-        identity = set_name or (sticker_unique_id(target) if reply_report and target is not None else None)
+        sticker = (
+            _sticker_identity(target)
+            if reply_report
+            else ((set_name, True) if (set_name := sticker_set_argument(argument)) else None)
+        )
+        identity = sticker[0] if sticker is not None else None
         handle = mention_handle_argument(argument) if not reply_report and identity is None else None
         ignored = await self._protected_handle_command(update, handle) or await self._own_source_command(
             update, argument=argument, reply_report=reply_report, target=target, identity=identity
@@ -480,10 +520,8 @@ class Moderator:
         if ignored is not None:
             return ignored
         replies = []
-        if identity is not None:
-            replies.append(
-                await self._register_sticker(update, update.update_id, identity, whole_set=set_name is not None)
-            )
+        if sticker is not None:
+            replies.append(await self._register_sticker(update, update.update_id, sticker[0], whole_set=sticker[1]))
         if handle is not None:
             replies.append(await self._register_mention_handle(update, update.update_id, handle))
         username = argument.removeprefix("@")
@@ -636,11 +674,9 @@ class Moderator:
         """Keep a bare reply command as evidence without registering its source or sticker."""
         if command_argument(update.message, self.bot_username, "/bs") != "" or not update.in_group:
             return None
-        target = reply_target(update.message)
-        set_name = sticker_set_name(target) if target is not None else None
-        identity = set_name or (sticker_unique_id(target) if target is not None else None)
-        sticker = (identity, set_name is not None) if identity is not None else None
-        return await self.record_report(update, source_id=replied_source(update.message), sticker=sticker)
+        return await self.record_report(
+            update, source_id=replied_source(update.message), sticker=_sticker_identity(reply_target(update.message))
+        )
 
     async def record_report(
         self,
@@ -649,17 +685,7 @@ class Moderator:
         source_id: int | None = None,
         sticker: tuple[str, bool] | None = None,
     ) -> AppResponse:
-        """Save an unlisted identity's valid reply and queue it for external review.
-
-        No moderation action is taken here. The queue entry carries the reported
-        message's bounded model input so a reviewer can judge it before its
-        evidence expires; a background step then enriches that input with the
-        same profile lookups classification performs, so the reviewer judges
-        the same context the decision model would receive. A bare /bs reply
-        also carries its source and sticker identity, still unregistered, so
-        a later spam verdict can apply the same registration a listed
-        reporter's command would have made.
-        """
+        """Save an unlisted identity's valid reply and queue it for external review."""
         target_info = reported_target(update)
         target = reply_target(update.message)
         if update.update_id is None or target_info is None or target_info.message_id is None or target is None:
@@ -677,16 +703,7 @@ class Moderator:
             update, target_info, target, source_id=source_id, sticker=sticker, spam_threshold=threshold
         )
         queued = await self.store.enqueue_review(
-            self.actions.bot_id,
-            PendingReview(
-                update_id=update.update_id,
-                chat_id=update.chat_id,
-                target_message_id=target_info.message_id,
-                target_sender_id=target_info.user_id,
-                reporter_id=reporter_id(update),
-                payload_json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-                created_at=evidence.received_at,
-            ),
+            self.actions.bot_id, _pending_review_row(update, target_info, payload, evidence.received_at)
         )
         self.background = (
             self._enrich_review(update.update_id, target_info, target, payload)
@@ -696,20 +713,7 @@ class Moderator:
         return AppResponse(200, "report recorded")
 
     async def record_dm_sample(self, update: TelegramUpdate) -> AppResponse:
-        """Queue a listed reporter's privately forwarded message as a review sample.
-
-        A sample carries no moderation power: it never bans, deletes or
-        registers anything, wherever the forwarded message came from. It
-        exists so a trusted reporter can hand the reviewer spam seen in
-        groups the bot does not moderate, with the origin sender's bounded
-        model input enriched exactly like a queued report's. Resolving it
-        only records the verdict.
-
-        An edited submission is ignored, because an edit re-authors the
-        forwarded text under the original sender's identity. Without a
-        configured review secret no reviewer can reach the queue, so nothing
-        is stored and no acknowledgement is sent.
-        """
+        """Queue a listed reporter's privately forwarded message as a non-moderating review sample."""
         rebuilt = forwarded_sample_target(update.message)
         if update.edited or update.update_id is None or rebuilt is None or self.config.review_secret is None:
             return AppResponse(200, "ignored")
@@ -718,18 +722,8 @@ class Moderator:
         payload = _review_payload(
             update, target_info, target, source_id=None, sticker=None, spam_threshold=SPAM_THRESHOLD, kind="dm_sample"
         )
-        now = int(time.time())
         queued = await self.store.enqueue_review(
-            self.actions.bot_id,
-            PendingReview(
-                update_id=update.update_id,
-                chat_id=update.chat_id,
-                target_message_id=update.message_id,
-                target_sender_id=sender_id,
-                reporter_id=reporter_id(update),
-                payload_json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-                created_at=now,
-            ),
+            self.actions.bot_id, _pending_review_row(update, target_info, payload, int(time.time()))
         )
         self.background = self._enrich_review(update.update_id, target_info, target, payload) if queued else None
         if queued:
@@ -816,29 +810,11 @@ class Moderator:
             )
             await self.store.record_review_sample(
                 self.actions.bot_id,
-                PendingReview(
-                    update_id=update.update_id,
-                    chat_id=update.chat_id,
-                    target_message_id=target_info.message_id,
-                    target_sender_id=target_info.user_id,
-                    reporter_id=reporter_id(update),
-                    payload_json=json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
-                    created_at=now,
-                    resolved_at=now,
-                    outcome=_review_outcome(response),
-                ),
+                _pending_review_row(update, target_info, payload, now, outcome=_review_outcome(response)),
             )
 
     async def resolve_review(self, update_id: int, verdict: str) -> AppResponse:
-        """Apply an external reviewer's verdict to one queued unlisted report.
-
-        Being reported is itself strong evidence; the verdict exists to keep
-        unlisted identities from abusing that power. A spam verdict replays the
-        stored report through the same action a listed reporter's successful
-        report performs. A not-spam verdict simply closes the review. A
-        privately submitted sample (payload kind ``dm_sample``) only records
-        the verdict; it never moderates anyone.
-        """
+        """Apply an external reviewer's verdict to one queued unlisted report or sample."""
         if verdict not in {"spam", "not_spam"}:
             return AppResponse(400, "invalid verdict")
         try:
@@ -847,13 +823,8 @@ class Moderator:
                 return AppResponse(404, "review not found")
             if review.resolved_at is not None:
                 return AppResponse(200, "review already resolved")
-            try:
-                payload = json.loads(review.payload_json)
-            except json.JSONDecodeError:
-                payload = {}
-            # Every payload this Worker writes carries an explicit kind; a row
-            # without one was queued before that and is a report.
-            if isinstance(payload, dict) and payload.get("kind") == "dm_sample":
+            payload = _parse_json_dict(review.payload_json)
+            if payload.get("kind") == "dm_sample":
                 outcome = "sample_recorded" if verdict == "spam" else "kept"
             elif verdict == "not_spam":
                 outcome = "kept"
@@ -870,15 +841,7 @@ class Moderator:
             return AppResponse(503, "review storage unavailable; retry pending")
 
     async def _replay_reviewed_report(self, review: PendingReview) -> AppResponse:
-        """Run a spam-verdict report through the listed reporter's moderation action.
-
-        The stored report update is replayed unchanged, so ban claiming,
-        administrator protection, /allow fences, target deletion, indexed
-        history cleanup and blacklist effects are exactly the authorized
-        report's. A queued /bs source or sticker is registered first, as the
-        authorized command does. No acknowledgement is sent; the report
-        message is removed after successful moderation, as with a reply report.
-        """
+        """Replay a spam-verdict report through the listed reporter's moderation path."""
         raw_json = await self.store.report_json(self.actions.bot_id, review.update_id)
         if raw_json is None:
             return AppResponse(200, "evidence missing")
@@ -888,12 +851,7 @@ class Moderator:
             return AppResponse(200, "evidence missing")
         if update is None:
             return AppResponse(200, "evidence missing")
-        try:
-            payload = json.loads(review.payload_json)
-        except json.JSONDecodeError:
-            payload = {}
-        if not isinstance(payload, dict):
-            payload = {}
+        payload = _parse_json_dict(review.payload_json)
         sticker = payload.get("sticker")
         if isinstance(sticker, dict) and isinstance(sticker.get("identity"), str):
             await self.store.add_sticker(
@@ -964,12 +922,9 @@ class Moderator:
         now = int(time.time())
         if update.sent_at is not None and recent(update.sent_at, now):
             identifier = user_id(update.message)
-            sender = update.message.get("from")
             classify = (
-                reply_target(update.message) is not None
-                or isinstance(update.message.get("external_reply"), dict)
-                or isinstance(update.message.get("quote"), dict)
-                or (isinstance(sender, dict) and sender.get("is_bot") is True and "sender_chat" not in update.message)
+                _is_referenced(update.message)
+                or _is_bot_sender(update.message)
                 or (
                     identifier is not None
                     and await self.store.is_established(self.actions.bot_id, update.chat_id, identifier)
@@ -999,50 +954,28 @@ class Moderator:
         return unique_id is not None and await self.store.is_sticker_blacklisted(self.actions.bot_id, unique_id)
 
     async def _local_match(self, update: TelegramUpdate, *, bulk_ad: bool = False) -> bool:
-        """Combine authored regexes with the mention-handle blacklist.
-
-        Listed reporters skip the handle list: they register these handles and then
-        name them in warnings, which the model can tell apart from promotion.
-        """
+        """Combine authored regexes with the mention-handle blacklist (skipped for listed reporters)."""
         message = update.message
         if bulk_ad:
             return False
         pattern_match = matches_spam_pattern(message)
         if pattern_match and only_mentions_bot(message, self.bot_username):
-            # A sole mention of this bot is a report summon, so the mention-only
-            # template must not punish it; every other match still applies.
+            # A sole mention of this bot is a report summon; other local rules still apply.
             pattern_match = matches_spam_pattern(message, mention_template=False)
         if pattern_match or self.reporting.authorized(update):
             return pattern_match
-        return await self._matches_mention_handle(update)
-
-    async def _matches_mention_handle(self, update: TelegramUpdate) -> bool:
-        """Check authored mention entities against the handle blacklist, without a list cache."""
-        handles = _mention_usernames(update.message) - {self.bot_username.casefold()}
+        handles = _mention_usernames(message) - {self.bot_username.casefold()}
         return bool(handles) and await self.store.has_mention_handle(self.actions.bot_id, update.chat_id, handles)
 
     async def _delete_spam(self, update: TelegramUpdate, *, mute: bool) -> AppResponse:
-        """Delete a matched message, then blacklist the handles its campaign signature names.
-
-        Only a deletion this update performed counts, so an author who deletes the message first,
-        or a protected administrator, adds nothing. Listed reporters post signature samples when
-        they warn members.
-        """
+        """Delete a matched message, then best-effort record campaign-signature handles."""
         response = await self.delete_current(update, mute=mute)
         if response.target_deleted and not self.reporting.authorized(update):
             await self._blacklist_signature_handles(update)
         return response
 
     async def _blacklist_signature_handles(self, update: TelegramUpdate) -> None:
-        """Record signature handles of bots outside this chat for this chat only.
-
-        Any low-history sender can type a signature, so an entry must not reach other chats, and
-        only a handle that has Telegram's required bot suffix and resolves to an account that is
-        not in this chat qualifies; this chat's members and administrators never do. A storage
-        failure is logged rather than retried: the moderation is final, and a 503 would replay it
-        only to add a secondary entry. A message naming more candidates than any observed campaign
-        records nothing, so one message cannot fan out into many Bot API calls.
-        """
+        """Record signature handles of non-member bots for this chat only (best-effort)."""
         candidates = _signature_mentions(update.message) - {self.bot_username.casefold()}
         if len(candidates) > MAX_SIGNATURE_CANDIDATES:
             return
@@ -1105,13 +1038,8 @@ class Moderator:
         if update.sent_at is None or not recent(update.sent_at, int(time.time())):
             return AppResponse(200, "ignored")
         mute = not self.quotes_reported_spam(update)
-        referenced = (
-            reply_target(message) is not None
-            or isinstance(message.get("external_reply"), dict)
-            or isinstance(message.get("quote"), dict)
-        )
-        sender = message.get("from")
-        bot_sender = isinstance(sender, dict) and sender.get("is_bot") is True and "sender_chat" not in message
+        referenced = _is_referenced(message)
+        bot_sender = _is_bot_sender(message)
         identifier = user_id(message, include_bots=True)
         bulk_ad = matches_bulk_ad(message)
         try:

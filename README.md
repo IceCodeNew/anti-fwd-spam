@@ -1,58 +1,66 @@
 # anti-fwd-spam
 
-English | [简体中文](README_zh-Hans.md)
+English · [简体中文](README_zh-Hans.md)
 
-A Telegram moderation bot for Cloudflare Workers and D1: handles reports, blocks registered source bots and mention handles, tracks account/sticker blacklists, and optionally classifies ambiguous content (including visible lettering on stickers) with GPT-6 Luna Decisions.
+A Telegram group moderation bot for Cloudflare Workers and D1. It handles member reports, blocks registered source bots and mention handles, tracks account and sticker blacklists, and optionally classifies ambiguous text and lettered stickers with GPT-6 Luna Decisions.
 
-## Is it for you?
+## Before you deploy
 
-Use this bot if you want Telegram group moderation on Cloudflare Workers + D1, can grant the bot administrator delete/restrict permissions, and accept third-party provider terms when enabling optional model classification.
+Make sure these requirements fit your setup:
 
-Full features (including permanent mutes) require a **supergroup**. Admins and owners are protected from automatic mutes and bans; confirmed deletions/bans are irreversible in Telegram.
+- **Infrastructure:** Cloudflare Workers and D1 for hosting and storage.
+- **Permissions:** A Telegram **supergroup** where the bot is an administrator with permission to delete messages and restrict members. Basic groups support deletion only, not permanent mutes.
+- **Irreversible actions:** Confirmed deletions and bans cannot be undone in Telegram. Group owners and administrators are protected from automatic mutes and bans.
+- **Optional model provider:** Enabling semantic classification sends bounded message context and sticker images to a third-party Luna provider under that provider's pricing and privacy terms.
 
-## What the bot does
+## Everyday commands
 
-| Situation | Result |
+| Command / action | Who can run it | Effect |
+| --- | --- | --- |
+| Reply mentioning `@<bot>` | Listed reporter (`REPORTER_IDS`) | Bans the reported sender, cleans eligible indexed history, and deletes the target message. |
+| Reply mentioning `@<bot>` | Unlisted member | Saves evidence and queues the report for external review; no immediate punishment. |
+| `/bs @source_bot` | Listed reporter | Registers the source globally (if resolvable) and adds the handle to the global mention-handle blacklist. |
+| Bare `/bs` reply | Listed reporter | Registers the target's inline or direct bot source (or sticker) and applies a full report. |
+| `/bs https://t.me/addstickers/<set>` | Listed reporter | Registers the sticker set in D1. |
+| `/ban` reply to a 1-member join notice | Listed reporter or supergroup admin | Immediately bans the joiner and removes the notice. Only listed reporters add the account to the cross-group blacklist. |
+| `/allow @username` or `/allow <id>` | Listed reporter or supergroup admin | Restores access in that supergroup. Only listed reporters also remove the account and source blacklist entries. |
+| Forward spam to the bot in DM | Listed reporter (with `REVIEW_SECRET`) | Queues a non-moderating `dm_sample` entry for rule learning. |
+
+## Behavior summary
+
+| Trigger | Result |
 | --- | --- |
-| Listed reporter replies to spam mentioning the bot | Ban reported sender, clean eligible history, delete target. |
-| Unlisted member submits a valid reply report | Save evidence and queue for external review; a reviewer's `spam` verdict runs the same ban and cleanup. |
-| Message from a registered source bot | Delete message; moderate the source account separately. |
-| Low-history message or bot message matches local rules / sticker list | Delete message; mute human senders in supergroups (bots: delete only). |
-| Model classifies message as spam | Delete message; mute human senders in supergroups (bots: delete only). Referenced authors and guest callers are untouched. |
-| Joining account advertises in nickname or bio | Permanently ban joiner and delete join notice before they speak. |
-| Edit or transient network failure | Fence stale work and retry only incomplete steps. |
+| Registered source bot | Deletes the current message; moderates the source account independently. |
+| Local rule, mention handle, or sticker match | Deletes the message and mutes human senders in supergroups (bots: delete only). |
+| Model spam verdict (`≥ 0.90`; `≥ 0.95` for established members) | Deletes the message and mutes human senders in supergroups (bots: delete only). Referenced authors and guest callers are untouched. |
+| Advertising in a joiner's nickname or bio | Permanently bans the joiner and deletes the join notice before they speak. |
+| Message edit or transient network error | Fences stale work and retries only incomplete steps. |
 
-See [the behavior contract](docs/behavior.md) for full rules.
+Low-history members (fewer than 10 naturally aged qualifying messages) face local regex and mention-handle checks before model classification; established members go to the model instead. See [the behavior contract](docs/behavior.md) for exact routing, authorization, and retry rules.
 
 ## Quick start
 
-1. Create a Telegram bot and add it as a test supergroup admin (delete messages + restrict members).
-2. Install Git and `mise`, and prepare Cloudflare Workers + D1.
-3. Follow [Deployment setup](docs/setup.md) to create D1, apply migrations, set secrets, deploy, and register `/webhook`.
+Start with a disposable test supergroup before adding the bot to production groups.
 
-## Everyday use
+1. Create a bot with [@BotFather](https://t.me/BotFather) and add it to a test supergroup as an administrator (delete messages and restrict members).
+2. Install Git and [`mise`](https://mise.jdx.dev/getting-started.html), and prepare a Cloudflare account.
+3. Follow [Deployment setup](docs/setup.md) to create D1, apply migrations, configure secrets, deploy the Worker, and register `/webhook`.
 
-- **Report spam:** reply to a message mentioning the bot from `REPORTER_IDS`.
-- **Ban a joiner:** reply `/ban` to a single-member supergroup join notice (`REPORTER_IDS` adds cross-group blacklist; unlisted admins ban locally only).
-- **Submit a DM sample:** with `REVIEW_SECRET` set, a listed reporter forwards spam to the bot in private chat to queue a non-moderating `dm_sample`.
-- **Review unlisted reports:** with `REVIEW_SECRET` set, an external reviewer (human or AI agent) polls `/reviews/pending` and `/reviews/samples` over HTTPS and submits verdicts without holding the bot token ([Operations](docs/operations.md#external-review-of-unlisted-reports)).
-- **Register sources, stickers, and handles:** send `/bs @source_bot` (registers source + global mention-handle), bare `/bs` reply (registers and reports direct/inline bot source), or `/bs https://t.me/addstickers/<set_name>`. Deleted campaign signatures also record per-chat bot handles automatically.
-- **Undo ban/mute:** send `/allow @username` or `/allow <account ID>` in the affected supergroup (`REPORTER_IDS` also clears account/source blacklists; unlisted admins restore local access only).
+## Optional features
 
-Low-history members (<10 naturally aged observations) face stricter local regex and mention-handle checks before model classification; established members use model classification only (threshold 0.95 vs 0.90; see [Member maturity](docs/behavior.md#member-maturity)).
+- **Semantic classification:** Add a supported Luna key (`EXPERIENTIAL_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, or `AI_GATEWAY_API_KEY`) to classify ambiguous messages, joining profiles, and lettered stickers. See [provider setup](docs/setup.md#optional-model-provider).
+- **External review queue:** Set `REVIEW_SECRET` to let a human or AI reviewer poll `/reviews/pending` and `/reviews/samples` over HTTPS and submit verdicts without holding the bot token. See [external review](docs/operations.md#external-review-of-unlisted-reports).
 
-## Optional model classification
+## Documentation
 
-Set any supported Luna key ([provider setup](docs/setup.md#optional-model-provider)) to classify eligible human and bot messages using bounded text, selected profiles, and current-sticker still images. Warnings, reports, analysis, invalid answers, and refusals never trigger punishment. See [Model classification](docs/behavior.md#model-classification).
-
-## Documentation map
-
-- [Deployment setup](docs/setup.md) — bot, D1, secrets, webhook, deploy.
-- [Operations](docs/operations.md) — reports, external review, false-positive recovery, SQL, troubleshooting, privacy.
-- [Behavior contract](docs/behavior.md) — authoritative routing, authorization, local/model rules, retries, storage.
-- [Live model checks](docs/decision-checks.md) — live fixture testing procedure.
-- [Contributing](CONTRIBUTING.md) — local gates, module boundaries, contract sync rules.
+| Document | Scope |
+| --- | --- |
+| [Deployment setup](docs/setup.md) | Bot permissions, D1 database, secrets, model providers, webhook, and deployment. |
+| [Operations](docs/operations.md) | External review smoke test, manual review API, false-positive recovery, D1 SQL, and troubleshooting. |
+| [Behavior contract](docs/behavior.md) | Authoritative routing, authorization, local/model rules, retries, and stored state. |
+| [Live model checks](docs/decision-checks.md) | Fixture rules and live classification test commands. |
+| [Review agent prompt](docs/agent-review.md) | Ready-made prompt and trust boundaries for unattended AI review. |
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing behavior; keep contract, tests, and README synchronized.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for local test gates, module ownership, and contract-sync rules before opening a pull request.

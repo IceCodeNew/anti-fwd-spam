@@ -102,11 +102,11 @@ flowchart LR
 
 ### Action 1: remove current message and mute humans
 
-Used by local rules, sticker matches, and model spam verdicts. Deletes only the triggering message and permanently restricts human senders in supergroups (basic groups delete only). For actual bot senders, deletes only the current message. Never registers sources, adds account-blacklist entries, bans bots, cleans history, or affects other groups. Never targets guest callers, referenced authors, or bots merely named in text. Group owners, administrators, and anonymous group identities are protected.
+Local rules, sticker matches, and model spam verdicts use Action 1. The bot deletes only the triggering message and permanently restricts human senders in supergroups (basic groups support deletion only). For actual bot senders, it deletes only the current message. Action 1 never registers sources, adds account-blacklist entries, bans bots, cleans history, or affects other groups, and never targets guest callers, referenced authors, or bots merely named in text. Group owners, administrators, and anonymous group identities are protected.
 
 ### Action 2: ban account and clean eligible history
 
-Used by trusted reply reports, explicit source reports, matching joiners, and `/ban`. Bans the target (preventing rejoin), cleans eligible indexed messages in that group, and adds the account to this bot's cross-group blacklist after confirmation—except local `/ban` by an unlisted owner/admin, which leaves all blacklists unchanged. Deletes an explicitly reported message independently of ban outcome when permitted (including for reported admins, who remain protected from bans and history cleanup). For `/ban`, removes the join notice only after confirming the ban. Never treats a source bot as the sender's history unless both are explicitly reported.
+Trusted reply reports, explicit source reports, matching joiners, and `/ban` use Action 2. The bot bans the target (preventing rejoin), cleans eligible indexed messages in that group, and adds the account to this bot's cross-group blacklist after confirmation—except local `/ban` by an unlisted owner or administrator, which leaves all blacklists unchanged. When Telegram permits, the bot deletes an explicitly reported message independently of the ban outcome (including for reported administrators, who remain protected from bans and history cleanup). For `/ban`, it removes the join notice only after confirming the ban. Action 2 never treats a source bot as the sender's history unless both accounts are explicitly reported.
 
 ## Joining accounts
 
@@ -124,7 +124,7 @@ Automatic moderation disqualifies the triggering observation before deletion whi
 
 ## Local filtering
 
-Runs before model classification for low-history humans and actual bots (including replies). General patterns check authored text, captions, shared contact display names, and sender nicknames; deferred profile checks inspect available sender and contact biographies. Maintenance notices and full-field templates inspect current text and captions only (never profiles, contacts, or references).
+Local filtering runs before model classification for low-history humans and actual bots, including on replies. General patterns check authored text, captions, shared contact display names, and sender nicknames; deferred profile checks inspect available sender and contact biographies. Maintenance notices and full-field templates inspect current text and captions only (never profiles, contacts, or references).
 
 | Category | Matching conditions |
 | --- | --- |
@@ -144,7 +144,7 @@ Runs before model classification for low-history humans and actual bots (includi
 
 Co-occurrence (`+`) matches within one field in any order across line breaks; adjacent components keep order. Local rules do not exempt warnings or quotes in current text (only the sexual-resource endorsement rule uses a direct reference).
 
-**Mention-handle blacklist**: matches Telegram `mention` entities or `text_mention` usernames (case-insensitive) in current text/caption only (never plain text, references, bios, or nicknames). Follows the same maturity/bot/Action 1 path as local regexes, skipped for listed reporters regardless of history, never punishes the named account, and is removed only via manual D1 deletion.
+**Mention-handle blacklist**: The bot matches Telegram `mention` entities or `text_mention` usernames (case-insensitive) in current text and captions only (never plain text, references, biographies, or nicknames). A match follows the same maturity, bot, and Action 1 path as local regexes, is skipped for listed reporters regardless of history, never punishes the named account, and is removed only through manual D1 deletion.
 
 **Campaign signatures** (`campaign_` marker, `/start` trigger, and model-gated bulk-ad template): after a qualifying deletion (never for listed reporters, protected admins, established members, already-deleted messages, failed deletions, or below-threshold/unavailable bulk-ad model results), the bot best-effort records each `mention`/`text_mention` inside the matched text (excluding this bot) into the per-chat signature-handle list—provided the handle ends in `bot`, resolves via Telegram, is not a member/restricted/admin of the chat, and there are ≤4 candidates. Per-chat handles match like `/bs` handles in that chat only; `/bs` handles apply globally.
 

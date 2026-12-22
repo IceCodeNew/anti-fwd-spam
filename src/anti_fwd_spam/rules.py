@@ -199,6 +199,17 @@ SPAM_PATTERNS = (
     ),
     # Three distinct lines from the keyword list within one bounded block.
     RESOURCE_LIST_RE,
+    # People-lookup service menu: at least two distinct service categories
+    # (locating people, judicial freezing/unfreezing, household-registry
+    # records) listed in one field, in any order. One category alone is an
+    # ordinary occupation or discussion topic.
+    re.compile(
+        r"(?s)\A(?:"
+        r"(?=.*(?:定位找人|查人定位|找人定位))(?=.*(?:司法冻结|冻结解封))"
+        r"|(?=.*(?:定位找人|查人定位|找人定位))(?=.*(?:全家户籍|户籍资料))"
+        r"|(?=.*(?:司法冻结|冻结解封))(?=.*(?:全家户籍|户籍资料))"
+        r")"
+    ),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

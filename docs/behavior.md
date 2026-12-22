@@ -136,6 +136,7 @@ Local filtering runs before model classification for low-history humans and actu
 | Advertising distribution | `广告代发` (0–2 non-word/underscore separators between chars) or `代发` + (`24\s*(小时\|h)`/`全天`, case-insensitive). |
 | Bulk sales & direct supply | `(批量\|源头)(出售\|出手\|直出\|直发\|直卖)`. |
 | Income | `(日\W*[赚收撸入])` + (`洗米`/`洗钱`/`手\W*速\W*快`/`来`/`莱`). |
+| People-lookup service menu | ≥2 distinct service categories in one inspected field, in any order: locating people (`定位找人`/`查人定位`/`找人定位`), judicial freezing/unfreezing (`司法冻结`/`冻结解封`), and household-registry records (`全家户籍`/`户籍资料`). A single category alone does not match. |
 | Exact phrase | Whole field equals `只吸引对的人`. |
 | Group migration notice | Current text/caption only: same-sentence claim that a group/channel is disabled/moved/replaced followed by a request to join/click a new destination (unless negated with `不要`/`别`/`勿`/`请勿`/`禁止`). |
 | `/start` trigger template | Whole current text/caption: `/start` + digits (incl. fullwidth) + ≥2 `@...bot` handles (5–32 ASCII word chars ending in `bot`, case-insensitive). |

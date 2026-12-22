@@ -21,7 +21,12 @@ from .rules import (
     AUTHORED_SPAM_PATTERNS,
     BOT_MENTION_ONLY_RE,
     BULK_AD_OFFER_RE,
+    PEOPLE_LOOKUP_MIN_CATEGORIES,
+    PEOPLE_LOOKUP_PATTERNS,
     REPEATED_SYMBOLS_RE,
+    RESOURCE_LIST_MIN_FEATURES,
+    RESOURCE_LIST_PATTERNS,
+    RESOURCE_LIST_WINDOW,
     SEXUAL_ENDORSEMENT_RE,
     SEXUAL_RESOURCE_RE,
     SPAM_PATTERNS,
@@ -83,6 +88,13 @@ def only_mentions_bot(message: dict[str, object], bot_username: str) -> bool:
     return True
 
 
+def _account_label(account: object) -> str:
+    if not isinstance(account, dict):
+        return ""
+    title = account.get("title")
+    return title if isinstance(title, str) else display_name(account)
+
+
 def _endorses_sexual_resource(message: dict[str, object]) -> bool:
     """Require the exact current reaction and visible resource features, regardless of framing."""
     current = "\n".join(text for field in ("text", "caption") if isinstance(text := message.get(field), str))
@@ -92,10 +104,7 @@ def _endorses_sexual_resource(message: dict[str, object]) -> bool:
     replied = reply_target(message)
     reply_name = ""
     if replied is not None:
-        sender = replied.get("sender_chat") or replied.get("from")
-        if isinstance(sender, dict):
-            title = sender.get("title")
-            reply_name = title if isinstance(title, str) else display_name(sender)
+        reply_name = _account_label(replied.get("sender_chat") or replied.get("from"))
         content = "\n".join(text for field in ("text", "caption") if isinstance(text := replied.get(field), str))
         references.append((content, reply_name))
     quote = message.get("quote")
@@ -106,17 +115,39 @@ def _endorses_sexual_resource(message: dict[str, object]) -> bool:
         if isinstance(origin, dict):
             source = origin.get("chat") or origin.get("sender_chat") or origin.get("sender_user")
             if isinstance(source, dict):
-                title = source.get("title")
-                name = title if isinstance(title, str) else display_name(source)
+                name = _account_label(source)
             elif isinstance(hidden_name := origin.get("sender_user_name"), str):
                 name = hidden_name
         references.append((text[:1024], name))
     return any(("资源" in name or "资源" in text) and SEXUAL_RESOURCE_RE.search(text) for text, name in references)
 
 
+def _matches_resource_list(text: str) -> bool:
+    starts = sorted(
+        (match.start(), index)
+        for index, pattern in enumerate(RESOURCE_LIST_PATTERNS)
+        for match in pattern.finditer(text)
+    )
+    for position, (start, _) in enumerate(starts):
+        seen: set[int] = set()
+        for other_start, index in starts[position:]:
+            if other_start - start > RESOURCE_LIST_WINDOW:
+                break
+            seen.add(index)
+            if len(seen) >= RESOURCE_LIST_MIN_FEATURES:
+                return True
+    return False
+
+
 def matches_spam_text(text: object) -> bool:
     """Search one profile string with patterns that are safe outside the current message."""
-    return isinstance(text, str) and any(pattern.search(text) is not None for pattern in SPAM_PATTERNS)
+    if not isinstance(text, str):
+        return False
+    return (
+        any(pattern.search(text) is not None for pattern in SPAM_PATTERNS)
+        or sum(pattern.search(text) is not None for pattern in PEOPLE_LOOKUP_PATTERNS) >= PEOPLE_LOOKUP_MIN_CATEGORIES
+        or _matches_resource_list(text)
+    )
 
 
 def display_name(account: dict[str, object]) -> str:
@@ -187,9 +218,7 @@ class Config:
             or not token_parts[0].isascii()
             or not token_parts[0].isdecimal()
             or not token_parts[1]
-            or not all(
-                character.isascii() and (character.isalnum() or character in "_-") for character in token_parts[1]
-            )
+            or not _is_secret_chars(token_parts[1])
         ):
             message = "BOT_TOKEN must have Telegram's numeric-id:secret form"
             raise ConfigError(message)
@@ -200,7 +229,7 @@ class Config:
             raise ConfigError(message) from error
 
         secret = _required_string("TELEGRAM_WEBHOOK_SECRET", webhook_secret, maximum=MAX_SECRET_LENGTH)
-        if not all(character.isascii() and (character.isalnum() or character in "_-") for character in secret):
+        if not _is_secret_chars(secret):
             message = "TELEGRAM_WEBHOOK_SECRET contains unsupported characters"
             raise ConfigError(message)
 
@@ -381,6 +410,10 @@ def _validate_join(message: dict[str, object], chat_type: str, update_id: int | 
             raise ValueError(detail)
 
 
+def _is_secret_chars(value: str) -> bool:
+    return value.isascii() and all(character.isalnum() or character in "_-" for character in value)
+
+
 def _required_string(name: str, value: object, *, maximum: int) -> str:
     if not isinstance(value, str) or not value or len(value) > maximum:
         message = f"{name} must contain 1 to {maximum} characters"
@@ -395,7 +428,7 @@ def _parse_review_secret(value: object) -> str | None:
     if not isinstance(value, str) or len(value) > MAX_SECRET_LENGTH:
         message = f"REVIEW_SECRET must be a string no longer than {MAX_SECRET_LENGTH} characters"
         raise ConfigError(message)
-    if not all(character.isascii() and (character.isalnum() or character in "_-") for character in value):
+    if not _is_secret_chars(value):
         message = "REVIEW_SECRET contains unsupported characters"
         raise ConfigError(message)
     return value

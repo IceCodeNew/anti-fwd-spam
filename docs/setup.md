@@ -1,10 +1,10 @@
 # Deployment setup
 
-This guide deploys the bot to Cloudflare Workers, creates its D1 database, saves secrets, and registers the Telegram webhook. Use a disposable test supergroup first.
+Deploy the bot to Cloudflare Workers, create its D1 database, save secrets, and register the Telegram webhook. Use a disposable test supergroup first.
 
 ## Prerequisites
 
-Install Git and [`mise`](https://mise.jdx.dev/getting-started.html), create a [Cloudflare account](https://dash.cloudflare.com/sign-up), and run the following commands in Bash (use WSL on Windows):
+Install Git and [`mise`](https://mise.jdx.dev/getting-started.html), create a [Cloudflare account](https://dash.cloudflare.com/sign-up), and run the setup commands in Bash (use WSL on Windows):
 
 ```bash
 git clone https://github.com/IceCodeNew/anti-fwd-spam.git
@@ -18,7 +18,7 @@ mise exec -- uv run pywrangler login
 ## Telegram bot and permissions
 
 1. Send `/newbot` to [@BotFather](https://t.me/BotFather) and save the bot token and username.
-2. Disable Group Privacy Mode. If the bot must moderate messages from other bots, also enable [Bot-to-Bot Communication Mode](https://core.telegram.org/api/bots/bot-to-bot).
+2. Disable Group Privacy Mode. To moderate messages from other bots, also enable [Bot-to-Bot Communication Mode](https://core.telegram.org/api/bots/bot-to-bot).
 3. Add the bot to your test supergroup as an administrator with permission to delete messages and restrict members. For channel comments, add it to the channel's linked discussion group.
 
 ## D1 database
@@ -29,7 +29,7 @@ mise exec -- uv run pywrangler login
    mise exec -- uv run pywrangler d1 create anti-fwd-spam-reports
    ```
 
-2. Copy the returned database ID into `d1_databases[].database_id` in `wrangler.jsonc`. Keep the `REPORTS` binding name and the scheduled trigger.
+2. Copy the returned database ID into `d1_databases[].database_id` in [`wrangler.jsonc`](../wrangler.jsonc). Keep the `REPORTS` binding name and the scheduled trigger.
 3. Apply all migrations before deploying Worker code:
 
    ```bash
@@ -38,16 +38,16 @@ mise exec -- uv run pywrangler login
 
 ## Worker secrets
 
-`REPORTER_IDS` is a comma-separated list of trusted user IDs and sender-chat IDs. Leaving `REPORTER_IDS` empty disables trusted reports and `/bs`, while supergroup owners and administrators keep local `/ban` and `/allow`.
+`REPORTER_IDS` is a comma-separated list of trusted user IDs and sender-chat IDs; leaving it empty disables listed reports and `/bs` while keeping supergroup admin `/ban` and `/allow` ([authorization contract](behavior.md#scope-and-authorization)).
 
-1. Message the new bot privately, then fetch your numeric user ID. Do not publish the output because it contains member information:
+1. Message the new bot privately, then fetch your numeric user ID. Do not publish the output because it contains member data:
 
    ```bash
    read -rsp 'Bot token: ' BOT_TOKEN; printf '\n'
    curl --silent --show-error --fail-with-body "https://api.telegram.org/bot${BOT_TOKEN}/getUpdates"
    ```
 
-2. Save the required Worker secrets (keep `BOT_TOKEN` in the current shell only until webhook registration finishes):
+2. Save the required secrets (keep `BOT_TOKEN` in this shell only until webhook registration finishes):
 
    ```bash
    mise exec -- uv run pywrangler secret put BOT_USERNAME
@@ -59,17 +59,17 @@ mise exec -- uv run pywrangler login
 
 ## Optional external review of unlisted reports
 
-Set a random `REVIEW_SECRET` (generated the same way as `TELEGRAM_WEBHOOK_SECRET`) to enable the four `X-Review-Secret` endpoints (`/reviews/pending`, `/reviews/resolve`, `/reviews/samples`, and `/reviews/instructions`). Without this secret, all four paths return HTTP 404.
+Set a random `REVIEW_SECRET` (generated like `TELEGRAM_WEBHOOK_SECRET`) to enable the `X-Review-Secret` endpoints ([API contract](behavior.md#external-review-of-unlisted-reports)).
 
 ```bash
 mise exec -- uv run pywrangler secret put REVIEW_SECRET
 ```
 
-Share the secret only with the external reviewer, then run the [interactive smoke test](operations.md#external-review-of-unlisted-reports) before scheduling unattended review.
+Share the secret only with the external reviewer, then run the [interactive smoke test](operations.md#external-review-of-unlisted-reports) before enabling scheduled review.
 
 ## Optional model provider
 
-Set any supported GPT-6 Luna Decisions secret to enable semantic classification. `MODEL_PROVIDERS` in [`src/anti_fwd_spam/constants.py`](../src/anti_fwd_spam/constants.py) defines the key names, endpoints, model IDs, and priority order; unset or unsupported keys are skipped.
+Set any supported key in `MODEL_PROVIDERS` ([`src/anti_fwd_spam/constants.py`](../src/anti_fwd_spam/constants.py)) to enable semantic classification; that map defines endpoints, model IDs, and priority order.
 
 | Priority | Platform | Worker secret |
 | --- | --- | --- |
@@ -86,9 +86,9 @@ mise exec -- uv run pywrangler secret put EXPERIENTIAL_API_KEY
 
 ### Failover and costs
 
-Additional configured keys act only as fallbacks for transport and HTTP errors within the shared 4-attempt budget (`RETRY_DELAYS` in [`src/anti_fwd_spam/tasks.py`](../src/anti_fwd_spam/tasks.py)); see [Model classification](behavior.md#model-classification) for wire and decision rules.
+Additional keys act only as fallbacks for transport and HTTP errors within the shared 4-attempt budget ([wire and retry contract](behavior.md#model-classification)).
 
-The Experiential route (`gpt-6-luna-decisions:free`) stops with HTTP 429 when its free allowance runs out ([policy](https://platform.experientiallabs.ai/llms.txt)). If you also configure a paid provider secret, failover can incur charges; omit paid secrets when you do not want paid failover. Stickers that reach classification submit still image bytes (up to `MAX_STICKER_FILE_BYTES` in [`src/anti_fwd_spam/telegram.py`](../src/anti_fwd_spam/telegram.py)), so review image pricing and privacy terms before enabling a provider.
+Experiential's free route stops with HTTP 429 when its allowance runs out ([policy](https://platform.experientiallabs.ai/llms.txt)). Omit paid provider secrets if you do not want automatic paid failover. Stickers that reach classification submit still image bytes (up to `MAX_STICKER_FILE_BYTES` in [`src/anti_fwd_spam/telegram.py`](../src/anti_fwd_spam/telegram.py)); review image pricing and privacy terms before enabling a provider.
 
 ## Deploy and register the webhook
 
@@ -98,7 +98,7 @@ The Experiential route (`gpt-6-luna-decisions:free`) stops with HTTP 429 when it
    mise exec -- uv run pywrangler deploy
    ```
 
-2. Register `/webhook` on Telegram (one bot token supports one active webhook):
+2. Register `/webhook` on Telegram (one bot token supports one active webhook) and confirm `"ok":true` and `"result":true`:
 
    ```bash
    read -rp 'Worker HTTPS URL: ' WORKER_URL
@@ -110,8 +110,6 @@ The Experiential route (`gpt-6-luna-decisions:free`) stops with HTTP 429 when it
    unset TELEGRAM_WEBHOOK_SECRET BOT_TOKEN
    ```
 
-   Confirm that Telegram returns `"ok":true` and `"result":true`.
-
 ## First verification
 
-In a disposable test supergroup, verify an authorized report, a registered source message, an ordinary message, a join-profile check, `/ban` on a join notice, `/allow` recovery, administrator protection, and a lettered promotional sticker. Remove test blacklist rows afterward as described in [Operations](operations.md#false-positives-and-restrictions).
+In a disposable test supergroup, verify a listed report, a registered source message, ordinary chat, a join-profile check, `/ban` on a join notice, `/allow` recovery, admin protection, and a lettered promotional sticker. Clean up test blacklist rows afterward via [Operations](operations.md#false-positives-and-restrictions).

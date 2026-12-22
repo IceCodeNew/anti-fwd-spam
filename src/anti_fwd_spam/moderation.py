@@ -728,16 +728,7 @@ class Moderator:
         self.background = self._enrich_review(update.update_id, target_info, target, payload) if queued else None
         if queued:
             with contextlib.suppress(TelegramError):
-                await call_method(
-                    self.fetcher,
-                    self.config.bot_token,
-                    "sendMessage",
-                    {
-                        "chat_id": update.chat_id,
-                        "text": "样本已记录\uff0c等待审查。",
-                        "reply_parameters": {"message_id": update.message_id, "allow_sending_without_reply": True},
-                    },
-                )
+                await self._reply_text(update, "样本已记录\uff0c等待审查。")
         return AppResponse(200, "sample recorded")
 
     async def _enrich_review(
@@ -868,19 +859,22 @@ class Moderator:
         )
         return await self.report(update, source_id=source_id, remove_report=True)
 
+    async def _reply_text(self, update: TelegramUpdate, text: str) -> None:
+        await call_method(
+            self.fetcher,
+            self.config.bot_token,
+            "sendMessage",
+            {
+                "chat_id": update.chat_id,
+                "text": text,
+                "reply_parameters": {"message_id": update.message_id, "allow_sending_without_reply": True},
+            },
+        )
+
     async def _finish_command(self, update: TelegramUpdate, reply: str, response: AppResponse) -> AppResponse:
         """Acknowledge the result and retain commands that require manual inspection."""
         try:
-            await call_method(
-                self.fetcher,
-                self.config.bot_token,
-                "sendMessage",
-                {
-                    "chat_id": update.chat_id,
-                    "text": reply,
-                    "reply_parameters": {"message_id": update.message_id, "allow_sending_without_reply": True},
-                },
-            )
+            await self._reply_text(update, reply)
         except TelegramError as error:
             if error.retryable:
                 raise

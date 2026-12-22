@@ -61,6 +61,9 @@ class SpamPatternTests(unittest.TestCase):
             "手速快日撸1W",
             "来搞日赚1W",
             "日🔥入上万\uff0c莱",
+            "查人定位 冻结解封 户籍资料 🔥",
+            "全家户籍 定位找人",
+            "司法冻结\n查人定位",
             "只吸引对的人",
             "CC攻击测试打死目标",
             "DDOS攻击测试打穿",
@@ -128,6 +131,10 @@ class SpamPatternTests(unittest.TestCase):
             "攻击测试",
             "DDOS打死目标",
             "打穿目标",
+            "司法冻结咨询",
+            "司法冻结的异议申请一般要准备哪些材料\uff1f",
+            "定位找人",
+            "全家户籍",
             "国庆快乐呀大家",
         ):
             with self.subTest(text=text):

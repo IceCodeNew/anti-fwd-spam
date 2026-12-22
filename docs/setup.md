@@ -1,33 +1,29 @@
 # Deployment setup
 
-This guide deploys the bot to Cloudflare Workers, creates its D1 database, saves Telegram secrets, and connects Telegram's webhook. Use a disposable test group first.
+Deploy the bot to Cloudflare Workers + D1 and connect Telegram's webhook. Start with a disposable test supergroup.
 
 ## Prerequisites
 
-Install Git and [`mise`](https://mise.jdx.dev/getting-started.html), create a [Cloudflare account](https://dash.cloudflare.com/sign-up), and use Bash. Windows users can use WSL.
+Install Git and [`mise`](https://mise.jdx.dev/getting-started.html), create a [Cloudflare account](https://dash.cloudflare.com/sign-up), and use Bash (WSL on Windows):
 
 ```bash
 git clone https://github.com/IceCodeNew/anti-fwd-spam.git
 cd anti-fwd-spam
-mise trust
-mise install
+mise trust && mise install
 mise exec -- uv sync --locked
 mise exec -- npm ci --ignore-scripts
 mise exec -- uv run pywrangler login
 ```
 
-The login command opens a browser. Sign in to the Cloudflare account that will host the Worker. Check current Workers and D1 pricing and limits in Cloudflare's documentation. Model providers have separate pricing and terms.
-
 ## Telegram bot and permissions
 
-1. Send `/newbot` to [@BotFather](https://t.me/BotFather), then save the token and username.
-2. Disable Group Privacy Mode. If the bot must receive messages from other bots, enable [Bot-to-Bot Communication Mode](https://core.telegram.org/api/bots/bot-to-bot).
-3. Add the bot as an administrator in a test supergroup with permission to delete messages and restrict members.
-4. For channel comments, use the channel's linked discussion group.
+1. Create a bot via [@BotFather](https://t.me/BotFather) and save its token and username.
+2. Disable Group Privacy Mode; enable [Bot-to-Bot Communication Mode](https://core.telegram.org/api/bots/bot-to-bot) if the bot must moderate other bots.
+3. Add the bot as a supergroup administrator with permission to delete messages and restrict members (for channel comments, use the linked discussion group).
 
 ## D1 database
 
-Create the database and copy the returned ID into `wrangler.jsonc` under `d1_databases[].database_id`. Keep the binding as `REPORTS` and keep the scheduled trigger.
+Create the database and set `d1_databases[].database_id` in `wrangler.jsonc` (keep binding `REPORTS` and the scheduled trigger):
 
 ```bash
 mise exec -- uv run pywrangler d1 create anti-fwd-spam-reports
@@ -36,17 +32,14 @@ mise exec -- uv run pywrangler d1 migrations apply anti-fwd-spam-reports --remot
 
 ## Worker secrets
 
-Keep the bot token in the current shell only until webhook registration is complete. The reporting allowlist accepts user IDs and sender-chat IDs separated by commas. An empty `REPORTER_IDS` disables direct moderation through reports and source registration. Supergroup owners and administrators can still use `/ban` and `/allow` in their own group. Neither command changes the shared blacklists in this case.
-
-First obtain trusted user IDs by privately messaging the new bot, then query updates:
+`REPORTER_IDS` is a comma-separated list of trusted user and sender-chat IDs (empty disables trusted reports and `/bs`, while supergroup admins retain local `/ban` and `/allow`). To find your user ID, message the bot privately and inspect updates (keep output private):
 
 ```bash
 read -rsp 'Bot token: ' BOT_TOKEN; printf '\n'
-curl --silent --show-error --fail-with-body \
-  "https://api.telegram.org/bot${BOT_TOKEN}/getUpdates"
+curl --silent --show-error --fail-with-body "https://api.telegram.org/bot${BOT_TOKEN}/getUpdates"
 ```
 
-Do not publish this output: it contains member information. Save the following as Worker secrets:
+Save required secrets:
 
 ```bash
 mise exec -- uv run pywrangler secret put BOT_USERNAME
@@ -58,19 +51,17 @@ printf '%s' "$TELEGRAM_WEBHOOK_SECRET" | mise exec -- uv run pywrangler secret p
 
 ## Optional external review of unlisted reports
 
-Reports from identities outside `REPORTER_IDS` are recorded and queued, but nothing notifies anyone inside Telegram. A person, an automation, or an AI agent service such as Muse can work that queue over HTTPS. Set one more Worker secret with a long random value, generated the same way as the webhook secret, and share it only with that reviewer:
+Set a random `REVIEW_SECRET` (same generation method as `TELEGRAM_WEBHOOK_SECRET`) to enable `GET /reviews/pending`, `POST /reviews/resolve`, `GET /reviews/samples`, and `GET /reviews/instructions` via `X-Review-Secret` (otherwise all return 404):
 
 ```bash
 mise exec -- uv run pywrangler secret put REVIEW_SECRET
 ```
 
-With `REVIEW_SECRET` set, the Worker serves `GET /reviews/pending`, `POST /reviews/resolve`, and `GET /reviews/samples` at the same Worker URL. Callers authenticate with an `X-Review-Secret` header that carries the secret. Without the secret, all three paths return 404 and the queue is visible only in D1. The secret grants exactly three capabilities: read queued unlisted reports, resolve them, and read acted listed reports as rule-learning samples. A spam verdict applies the same ban and cleanup as a listed reporter's successful report. The secret cannot send messages, ban accounts directly, or read other stored state. If a reviewer loses the secret, rotate it like any other credential. See [Operations](operations.md#external-review-of-unlisted-reports) for the review workflow and for the smoke test to run once, interactively, after you hand over the secret.
+See [Operations](operations.md#external-review-of-unlisted-reports) for the review workflow and required interactive smoke test.
 
 ## Optional model provider
 
-Semantic classification is optional and uses GPT-6 Luna Decisions. Review provider privacy and pricing terms before you save a provider key as a Worker secret. A supported key enables classification.
-
-`MODEL_PROVIDERS` in [`src/anti_fwd_spam/constants.py`](../src/anti_fwd_spam/constants.py) owns the ordered keys, endpoints, and model IDs. Missing or empty keys are skipped. Without a configured supported key, model classification is unavailable.
+Set any supported GPT-6 Luna Decisions key (`MODEL_PROVIDERS` in [`src/anti_fwd_spam/constants.py`](../src/anti_fwd_spam/constants.py)) to enable semantic classification; missing keys are skipped, and unsupported keys are ignored:
 
 | Priority | Platform | Worker secret |
 | --- | --- | --- |
@@ -79,23 +70,13 @@ Semantic classification is optional and uses GPT-6 Luna Decisions. Review provid
 | 3 | OpenRouter | `OPENROUTER_API_KEY` |
 | 4 | Vercel AI Gateway | `AI_GATEWAY_API_KEY` |
 
-For example, enable Luna through Experiential:
-
 ```bash
 mise exec -- uv run pywrangler secret put EXPERIENTIAL_API_KEY
 ```
 
-Add only the other provider secrets you intend for failover. `OPENAI_API_KEY` is required only for the official OpenAI route; the gateway routes use their own credentials. Experiential, official OpenAI, and Vercel use native Decisions requests. OpenRouter uses its System One-style Noul interface. One static message prompt and one static joining-profile prompt apply across providers, without conditional hints.
-
-Only the keys in the table enable classification. Other provider keys are ignored. A deployment without a supported key has no model classification, while local rules, reports, and blacklists still work.
-
 ### Failover and costs
 
-Additional configured providers are fallbacks for connection and HTTP errors. They are not extra votes, and they do not allow score shopping. A completed answer ends classification, including a below-threshold, invalid, or refused answer. Classification has a fixed budget of four total attempts, not four per provider; provider rotation does not reset it. Durable retry delays are owned by `RETRY_DELAYS` in [`src/anti_fwd_spam/tasks.py`](../src/anti_fwd_spam/tasks.py). See the [behavior contract](behavior.md#model-classification) for error and decision boundaries.
-
-The first route uses Experiential's `gpt-6-luna-decisions:free` model ID. This route stops with HTTP 429 when its free allowance is exhausted; it does not continue on Experiential credits. The retry policy can then select another configured provider, which can charge for the request. The full provider chain is not a cost cap. Omit paid provider credentials when you do not intend paid failover. See [Experiential's free-route policy](https://platform.experientiallabs.ai/llms.txt). Keep secret values out of files, logs, and command arguments.
-
-When a sticker reaches classification, the bot submits the current sticker image, or the thumbnail of an animated or video sticker. A download is limited to 1 MiB. Consider image processing when you review provider pricing and privacy terms.
+Additional keys are fallbacks for transport/HTTP errors only (shared budget of 4 total attempts via `RETRY_DELAYS` in [`src/anti_fwd_spam/tasks.py`](../src/anti_fwd_spam/tasks.py); never extra votes or score shopping). Experiential's `gpt-6-luna-decisions:free` stops with HTTP 429 when its free allowance is exhausted ([policy](https://platform.experientiallabs.ai/llms.txt)), after which failover can invoke configured paid providers—omit paid keys if you do not want paid failover. Stickers submit still image bytes (≤1 MiB). See [behavior contract](behavior.md#model-classification) for wire and decision boundaries.
 
 ## Deploy and register the webhook
 
@@ -110,8 +91,8 @@ curl --silent --show-error --fail-with-body \
 unset TELEGRAM_WEBHOOK_SECRET
 ```
 
-The webhook response must contain `"ok":true` and `"result":true`. One bot token can have only one active webhook.
+Confirm `"ok":true,"result":true`. One bot token supports one active webhook.
 
 ## First verification
 
-Use a disposable group and a test account. Apply all D1 migrations before you run new Worker code. Verify an authorized report, a source message, an ordinary message, a join-profile decision, a `/ban` on a join notice, `/allow` recovery, an administrator-protection case, and a promotional sticker whose lettering reaches classification. Remove test blacklist entries and Telegram restrictions when you finish. For troubleshooting and false-positive recovery, see [Operations](operations.md).
+Apply all D1 migrations before deploying new code. In a test supergroup, verify: authorized report, source message, ordinary message, join-profile check, `/ban` on a join notice, `/allow` recovery, admin protection, and a lettered promotional sticker. Clean up test blacklist rows afterward; see [Operations](operations.md).

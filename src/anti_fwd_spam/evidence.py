@@ -71,7 +71,7 @@ class ReportStore:
         """Bind the request's D1 database."""
         self.database = database
 
-    async def _first(self, sql: str, *params: object) -> Any:  # noqa: ANN401 - D1 rows are untyped JavaScript proxies.
+    async def _first(self, sql: str, *params: object) -> object:
         with storage_errors():
             return await self.database.prepare(sql).bind(*params).first()
 
@@ -90,6 +90,11 @@ class ReportStore:
         row = await self._first(sql, *params)
         value = getattr(row, column, None) if row is not None else None
         return int(value) if value is not None else None
+
+    async def _first_str(self, sql: str, column: str, *params: object) -> str | None:
+        row = await self._first(sql, *params)
+        value = getattr(row, column, None) if row is not None else None
+        return str(value) if value is not None else None
 
     async def command_source(self, bot_id: int, update_id: int) -> int | None:
         """Keep retries bound to the originally resolved account after username changes."""
@@ -526,13 +531,15 @@ class ReportStore:
             raw_json,
             int(local_ban),
         )
-        row = await self._first(
-            "SELECT response_status, response_body, moderation_result, ban_claimed, local_ban, received_at "
-            "FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = ?",
-            bot_id,
-            update_id,
-            subject_id,
-        )
+        with storage_errors():
+            row = await (
+                self.database.prepare(
+                    "SELECT response_status, response_body, moderation_result, ban_claimed, local_ban, received_at "
+                    "FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = ?"
+                )
+                .bind(bot_id, update_id, subject_id)
+                .first()
+            )
         return StoredReport(
             int(row.response_status) if row.response_status is not None else None,
             str(row.response_body or ""),
@@ -595,12 +602,12 @@ class ReportStore:
 
     async def report_json(self, bot_id: int, update_id: int) -> str | None:
         """Read one stored report update so a review verdict can replay it as a listed report."""
-        row = await self._first(
+        return await self._first_str(
             "SELECT raw_update FROM reports WHERE bot_id = ? AND update_id = ? AND subject_id = 0",
+            "raw_update",
             bot_id,
             update_id,
         )
-        return str(row.raw_update) if row is not None else None
 
     async def resolve_review(self, bot_id: int, update_id: int, *, verdict: str, outcome: str, now: int) -> bool:
         """Record the first verdict for a queued review and clear its stored target payload."""

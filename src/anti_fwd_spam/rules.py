@@ -150,6 +150,12 @@ SPAM_PATTERNS = (
     re.compile(r"广[\W_]{0,2}告[\W_]{0,2}代[\W_]{0,2}发|(?is:\A(?=.*代发)(?=.*(?:24\s*(?:小时|h)|全天)))"),
     # Bulk sales and direct-supplier offers.
     re.compile(r"(?:批量|源头)(?:出售|出手|直出|直发|直卖)"),
+    # Membership wholesale priced in USDT or yuan, or a USDT price activating a stated
+    # duration; past-tense purchases (开了) stay out.
+    re.compile(
+        r"会员批发\s*\d+(?:\.\d+)?\s*(?:[uU]|元|块)|\d+(?:\.\d+)?\s*(?:[uU]|元|块)\s*会员批发"
+        r"|\d+(?:\.\d+)?\s*[uU]\s*开\s*(?:\d+\s*(?:个)?月|半年|\d+\s*年)"
+    ),
     # Income.
     re.compile(r"(?s)\A(?=.*(?:洗[米钱]|手\W*速\W*快|[来莱]))(?=.*日\W*[赚收撸入])"),
     # Resource-search lures.

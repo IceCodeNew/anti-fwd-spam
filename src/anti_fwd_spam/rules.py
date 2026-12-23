@@ -152,6 +152,13 @@ SPAM_PATTERNS = (
     re.compile(r"(?:批量|源头)(?:出售|出手|直出|直发|直卖)"),
     # Income.
     re.compile(r"(?s)\A(?=.*(?:洗[米钱]|手\W*速\W*快|[来莱]))(?=.*日\W*[赚收撸入])"),
+    # Photo-task recruitment priced per order or photo; past-tense photo talk stays out.
+    re.compile(
+        r"拍(?![了过])[^\n。\uff01\uff1f]{0,4}?(?:收款码|商家码|店铺|门头|私家车|豪车)[^\n。\uff01\uff1f]{0,6}?"
+        r"(?:\d+(?:\s*[-~至到]\s*\d+)?|[一二三四五六七八九壹贰叁肆伍陆柒捌玖][十百千拾佰仟]"
+        r"[一二三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟]*)"
+        r"\s*(?:元|块)?\s*/?\s*一?(?:单|张)(?![照片图])"
+    ),
     # Resource-search lures.
     re.compile(_resource_phrase("限", "[时時]", "免", "[费費]", "看", "禁", "[忌禁]", "[资資]", "源")),
     _pair_window(_RESOURCE_INDEX, _RESOURCE_USERS, 128),

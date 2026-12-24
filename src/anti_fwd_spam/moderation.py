@@ -829,8 +829,7 @@ class Moderator:
             "target": {**(target_payload if isinstance(target_payload, dict) else {}), "state": state},
         }
         file_id = sticker_file_id(target)
-        # Samples are messages the live model missed, so its score would mislead the reviewer.
-        if file_id is not None and self.models and payload.get("kind") != "dm_sample":
+        if file_id is not None and self.models:
             image = await sticker_image(
                 self.fetcher, self.config.bot_token, file_id, deadline=time.time() + MODEL_TIMEOUT_SECONDS
             )

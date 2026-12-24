@@ -905,9 +905,9 @@ class DmSampleModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.replies(), ["样本已记录\uff0c等待审查。"])
         self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
 
-    async def test_sticker_sample_exposes_no_model_score_to_the_reviewer(self) -> None:
-        """user: Given a sticker the live model misses, When queued as a sample, Then its low score is not shown."""
-        self.telegram.probability = 0.01
+    async def test_sticker_sample_carries_the_image_score_to_the_reviewer(self) -> None:
+        """user: Given a sticker scored below the cutoff, When queued as a sample, Then the reviewer sees its score."""
+        self.telegram.probability = 0.6
         update = dm_sample_update(submitter=42)
         message = update["message"]
         assert isinstance(message, dict)
@@ -916,7 +916,7 @@ class DmSampleModelTests(unittest.IsolatedAsyncioTestCase):
         await self.dispatch(update)
         row = await self.row()
         self.assertIsNone(row.resolved_at)
-        self.assertNotIn("sticker_spam_probability", json.loads(row.payload_json))
+        self.assertEqual(json.loads(row.payload_json)["sticker_spam_probability"], 0.6)
 
     async def test_sender_biography_match_counts_as_covered(self) -> None:
         """user: Given a sender biography matches a local rule, When forwarded, Then the sample is covered."""

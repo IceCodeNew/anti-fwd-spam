@@ -125,13 +125,10 @@ class Default(WorkerEntrypoint):
         config = self._get_config()
         models = self._get_models()
         bot_username = _environment_string(self.env, "BOT_USERNAME", default="")
-        moderator = Moderator(config, fetch, store, bot_username or "", models)
-        tasks = ModelTasks(
-            store,
-            int(config.bot_token.split(":", 1)[0]),
-            on_model_delete=moderator.record_model_signature if bot_username else None,
-            on_sample_covered=moderator.close_model_covered_sample,
-        )
+        recorder = None
+        if bot_username:
+            recorder = Moderator(config, fetch, store, bot_username, models).record_model_signature
+        tasks = ModelTasks(store, int(config.bot_token.split(":", 1)[0]), on_model_delete=recorder)
         await tasks.expire(now)
         for _ in range(SCHEDULED_TASKS_PER_RUN):
             # Each lease starts when its task is claimed, not when the run started.

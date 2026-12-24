@@ -44,7 +44,7 @@ from .policy import (
 from .reporting import Reporting, ReportingPlugin
 from .rules import SIGNATURE_PATTERNS
 from .sources import command_argument, replied_source, resolve_source, sticker_set_argument
-from .tasks import ModelTasks, enrich_profiles
+from .tasks import ModelTasks, close_covered_sample, enrich_profiles
 from .telegram import DeleteOutcome, Fetch, TelegramError, call_method, delete_message
 
 MODEL_TASK_STORAGE_FAILURE = "model task storage unavailable; retry pending"
@@ -278,21 +278,6 @@ def _pending_review_row(
     )
 
 
-def _sample_task(update: TelegramUpdate, target: dict[str, object], sender_id: int | None) -> dict[str, object]:
-    """Shape a private sample into the classification task its content would get from a new group member."""
-    payload: dict[str, object] = {
-        "sample": True,
-        "state": model_input(target),
-        "target": {"from": {"id": sender_id}} if sender_id is not None else None,
-        "profile_ids": profile_ids(target),
-        "update_id": update.update_id,
-        "bulk_ad": matches_bulk_ad(target),
-    }
-    if file_id := sticker_file_id(target):
-        payload["sticker_file_id"] = file_id
-    return payload
-
-
 def _review_item(review: PendingReview) -> dict[str, object]:
     """Render one stored review or sample as the external review API's item shape."""
     payload = _parse_json_dict(review.payload_json)
@@ -337,7 +322,7 @@ class Moderator:
         self.bot_username = bot_username
         self.models = models
         # The entrypoint keeps this work alive after it sends the webhook response.
-        self.background: Coroutine[object, object, None] | None = None
+        self.background: Coroutine[object, object, object] | None = None
         self.actions = Actions(fetcher, config.bot_token, store)
         self.reporting = Reporting(config.reporter_ids)
         self.source_plugins = (
@@ -389,6 +374,7 @@ class Moderator:
 
     async def process(self, content_type: str | None, body: bytes) -> AppResponse:
         """Parse an authenticated update and apply its moderation policy."""
+        self.background = None
         if content_type is None or content_type.partition(";")[0].strip().lower() != "application/json":
             return AppResponse(415, "expected application/json")
         try:
@@ -729,35 +715,41 @@ class Moderator:
         return AppResponse(200, "report recorded")
 
     async def record_dm_sample(self, update: TelegramUpdate) -> AppResponse:
-        """Answer a private forward that local rules cover, or queue it as a non-moderating review sample."""
-        rebuilt = forwarded_sample_target(update.message)
-        if (
-            update.edited
-            or update.update_id is None
-            or rebuilt is None
-            or self.config.review_secret is None
-            or user_id(update.message) is None
-        ):
+        """Close a covered private forward, or queue it as a non-moderating review sample."""
+        rebuilt = None if user_id(update.message) is None else forwarded_sample_target(update.message)
+        if update.edited or update.update_id is None or rebuilt is None or self.config.review_secret is None:
             return AppResponse(200, "ignored")
         target, sender_id = rebuilt
         # Live filtering never inspects a sending chat's title, so the title must not count as coverage.
         live = {**target, "from": {}} if "sender_chat" in target else target
-        if await self._sample_covered(update, live):
-            return await self._close_covered_sample(update)
-        listed = self.reporting.authorized(update)
+        if not matches_bulk_ad(live) and (
+            await self._local_match(replace(update, message=live), sample=True) or await self.matches_sticker(live)
+        ):
+            outcome = await close_covered_sample(self.fetcher, self.config.bot_token, update.chat_id, update.message_id)
+            return {
+                DeleteOutcome.RETRYABLE_FAILURE: AppResponse(503, "sample covered; cleanup pending retry"),
+                DeleteOutcome.PERMANENT_FAILURE: AppResponse(200, "sample covered; cleanup rejected"),
+            }.get(outcome, AppResponse(200, "sample covered"))
         target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
         payload = _review_payload(
             update, target_info, target, source_id=None, sticker=None, spam_threshold=SPAM_THRESHOLD, kind="dm_sample"
         )
-        payload["submitter"] = "listed" if listed else "unlisted"
+        payload["submitter"] = "listed" if self.reporting.authorized(update) else "unlisted"
         now = int(time.time())
         await self.store.enqueue_review(self.actions.bot_id, _pending_review_row(update, target_info, payload, now))
-        tasks = ModelTasks(self.store, self.actions.bot_id, on_sample_covered=self.close_model_covered_sample)
-        # Enqueued on every delivery, so a redelivery repairs a review saved without its task.
-        queued = await tasks.enqueue(
-            update.chat_id, update.message_id, update.sent_at or now, _sample_task(update, live, sender_id), now
-        )
-        self.background = self._check_sample(tasks, update, target_info, target, payload) if queued else None
+        tasks = ModelTasks(self.store, self.actions.bot_id)
+        task_payload: dict[str, object] = {
+            "sample": True,
+            "state": model_input(live),
+            "target": {"from": {"id": sender_id}} if sender_id is not None else None,
+            "profile_ids": profile_ids(live),
+            "update_id": update.update_id,
+            "bulk_ad": matches_bulk_ad(live),
+            **({"sticker_file_id": file_id} if (file_id := sticker_file_id(live)) else {}),
+        }
+        # Enqueued with `now` so delayed deliveries keep a full retry window; redelivery repairs missing tasks.
+        if await tasks.enqueue(update.chat_id, update.message_id, now, task_payload, now):
+            self.background = self._check_sample(tasks, update, target_info, target, payload)
         return AppResponse(200, "sample recorded")
 
     async def _check_sample(
@@ -768,49 +760,19 @@ class Moderator:
         target: dict[str, object],
         payload: dict[str, object],
     ) -> None:
-        """Run the live profile and model checks, then acknowledge and enrich a sample they do not cover."""
-        await self.run_task(tasks, update.chat_id, update.message_id)
         update_id = update.update_id or 0
-        review = await self.store.review(self.actions.bot_id, update_id, int(time.time()))
-        if review is None or review.resolved_at is not None or await tasks.closing(update.chat_id, update.message_id):
+        try:
+            closing, prob = await self.run_task(tasks, update.chat_id, update.message_id)
+            review = None if closing else await self.store.review(self.actions.bot_id, update_id, int(time.time()))
+        except EvidenceError:
+            return
+        if review is None or review.resolved_at is not None:
             return
         with contextlib.suppress(TelegramError):
             await self._reply_text(update, "样本已记录\uff0c等待审查。")
+        if prob is not None:
+            payload = {**payload, "sticker_spam_probability": prob}
         await self._enrich_review(update_id, target_info, target, payload)
-
-    async def _sample_covered(self, update: TelegramUpdate, target: dict[str, object]) -> bool:
-        """Check whether local content rules would match the forwarded message from a new member."""
-        if matches_bulk_ad(target):
-            return False
-        return await self._local_match(replace(update, message=target)) or await self.matches_sticker(target)
-
-    async def _explain_and_delete(self, chat_id: int, message_id: int) -> DeleteOutcome:
-        """Explain first, so a failed reply never makes the submitter's message vanish silently."""
-        await self._reply_to(
-            chat_id, message_id, "现有规则已能拦截这条消息\uff0c无需再提交样本\uff0c已删除你转发的消息。"
-        )
-        return await delete_message(self.fetcher, self.config.bot_token, chat_id, message_id)
-
-    async def _close_covered_sample(self, update: TelegramUpdate) -> AppResponse:
-        outcome = await self._explain_and_delete(update.chat_id, update.message_id)
-        if outcome is DeleteOutcome.RETRYABLE_FAILURE:
-            return AppResponse(503, "sample covered; cleanup pending retry")
-        if outcome is DeleteOutcome.PERMANENT_FAILURE:
-            return AppResponse(200, "sample covered; cleanup rejected")
-        return AppResponse(200, "sample covered")
-
-    async def close_model_covered_sample(self, chat_id: int, message_id: int, update_id: int) -> bool:
-        """Close a queued sample that live profile or model checks intercept; return True to retry."""
-        try:
-            outcome = await self._explain_and_delete(chat_id, message_id)
-        except TelegramError as error:
-            return error.retryable
-        if outcome is DeleteOutcome.RETRYABLE_FAILURE:
-            return True
-        await self.store.resolve_review(
-            self.actions.bot_id, update_id, verdict="spam", outcome="covered", now=int(time.time())
-        )
-        return False
 
     async def _enrich_review(
         self, update_id: int, target_info: BanTarget, target: dict[str, object], payload: dict[str, object]
@@ -822,8 +784,11 @@ class Moderator:
             **payload,
             "target": {**(target_payload if isinstance(target_payload, dict) else {}), "state": state},
         }
-        file_id = sticker_file_id(target)
-        if file_id is not None and self.models:
+        if (
+            "sticker_spam_probability" not in enriched
+            and (file_id := sticker_file_id(target)) is not None
+            and self.models
+        ):
             image = await sticker_image(
                 self.fetcher, self.config.bot_token, file_id, deadline=time.time() + MODEL_TIMEOUT_SECONDS
             )
@@ -941,17 +906,14 @@ class Moderator:
         return await self.report(update, source_id=source_id, remove_report=True)
 
     async def _reply_text(self, update: TelegramUpdate, text: str) -> None:
-        await self._reply_to(update.chat_id, update.message_id, text)
-
-    async def _reply_to(self, chat_id: int, message_id: int, text: str) -> None:
         await call_method(
             self.fetcher,
             self.config.bot_token,
             "sendMessage",
             {
-                "chat_id": chat_id,
+                "chat_id": update.chat_id,
                 "text": text,
-                "reply_parameters": {"message_id": message_id, "allow_sending_without_reply": True},
+                "reply_parameters": {"message_id": update.message_id, "allow_sending_without_reply": True},
             },
         )
 
@@ -1031,7 +993,7 @@ class Moderator:
         unique_id = sticker_unique_id(message)
         return unique_id is not None and await self.store.is_sticker_blacklisted(self.actions.bot_id, unique_id)
 
-    async def _local_match(self, update: TelegramUpdate, *, bulk_ad: bool = False) -> bool:
+    async def _local_match(self, update: TelegramUpdate, *, bulk_ad: bool = False, sample: bool = False) -> bool:
         """Combine authored regexes with the mention-handle blacklist (skipped for listed reporters)."""
         message = update.message
         if bulk_ad:
@@ -1040,10 +1002,12 @@ class Moderator:
         if pattern_match and only_mentions_bot(message, self.bot_username):
             # A sole mention of this bot is a report summon; other local rules still apply.
             pattern_match = matches_spam_pattern(message, mention_template=False)
-        if pattern_match or self.reporting.authorized(update):
+        if pattern_match or (not sample and self.reporting.authorized(update)):
             return pattern_match
         handles = _mention_usernames(message) - {self.bot_username.casefold()}
-        return bool(handles) and await self.store.has_mention_handle(self.actions.bot_id, update.chat_id, handles)
+        return bool(handles) and await self.store.has_mention_handle(
+            self.actions.bot_id, None if sample else update.chat_id, handles
+        )
 
     async def _delete_spam(self, update: TelegramUpdate, *, mute: bool) -> AppResponse:
         """Delete a matched message, then best-effort record campaign-signature handles."""
@@ -1221,12 +1185,17 @@ class Moderator:
         for identifier in subjects:
             await self.run_task(tasks, update.chat_id, update.message_id, subject_id=identifier)
 
-    async def run_task(self, tasks: ModelTasks, chat_id: int, message_id: int, *, subject_id: int = 0) -> None:
-        """Check the biography and classify after the webhook response; the scheduled trigger retries failures."""
+    async def run_task(
+        self, tasks: ModelTasks, chat_id: int, message_id: int, *, subject_id: int = 0
+    ) -> tuple[bool, float | None]:
+        """Check the biography and classify after the webhook response; return (closing_retry, sticker_prob)."""
         now = int(time.time())
         task = await tasks.claim(now, (chat_id, message_id), subject_id=subject_id)
-        if task is not None:
-            await tasks.run(task, self.fetcher, self.config.bot_token, self.models, now)
+        return (
+            (False, None)
+            if task is None
+            else await tasks.run(task, self.fetcher, self.config.bot_token, self.models, now)
+        )
 
     async def index_message(self, update: TelegramUpdate) -> None:
         """Index eligible account messages, including bots, within the deletion window."""

@@ -21,6 +21,7 @@ from .model import (
     user_profile,
 )
 from .policy import matches_spam_text, parse_update
+from .telegram import DeleteOutcome, TelegramError, call_method, delete_message
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -110,6 +111,14 @@ def deferred_regex_match(state: dict[str, object]) -> bool:
     return any(matches_spam_text(value) for value in values)
 
 
+async def close_covered_sample(fetcher: Fetch, token: str, chat_id: int, message_id: int) -> DeleteOutcome:
+    """Explain first so a failed reply never makes a covered forward vanish silently."""
+    reply = {"message_id": message_id, "allow_sending_without_reply": True}
+    text = "现有规则已能拦截这条消息\uff0c无需再提交样本\uff0c已删除你转发的消息。"
+    await call_method(fetcher, token, "sendMessage", {"chat_id": chat_id, "text": text, "reply_parameters": reply})
+    return await delete_message(fetcher, token, chat_id, message_id)
+
+
 class ModelTasks:
     """Share scheduling and retention between classification and delete-and-mute actions."""
 
@@ -119,14 +128,12 @@ class ModelTasks:
         bot_id: int,
         *,
         on_model_delete: Callable[[str], Awaitable[None]] | None = None,
-        on_sample_covered: Callable[[int, int, int], Awaitable[bool]] | None = None,
     ) -> None:
-        """Use this bot's D1 task namespace, post-deletion hook and covered-sample hook, which returns True to retry."""
+        """Use this bot's D1 task namespace and optional post-deletion hook."""
         self.store = store
         self.database = store.database
         self.bot_id = bot_id
         self.on_model_delete = on_model_delete
-        self.on_sample_covered = on_sample_covered
 
     async def enqueue(  # noqa: PLR0913 - Preserve the ordinary message API while adding an independent subject.
         self,
@@ -336,7 +343,7 @@ class ModelTasks:
         )
 
     @staticmethod
-    def _provenance(payload: dict[str, object]) -> dict[str, object]:
+    def _bulk_action(payload: dict[str, object]) -> dict[str, object]:
         """Carry sample or bulk-ad provenance into the independently leased delete phase."""
         if payload.get("sample") is True:
             return {"sample": True}
@@ -347,23 +354,24 @@ class ModelTasks:
             else {}
         )
 
-    async def run(self, task: Task, fetcher: Fetch, token: str, models: tuple[ModelConfig, ...], now: int) -> None:
-        """Persist a profile or message decision before its independently leased moderation action."""
+    async def run(
+        self, task: Task, fetcher: Fetch, token: str, models: tuple[ModelConfig, ...], now: int
+    ) -> tuple[bool, float | None]:
+        """Persist a decision before its leased action; return (closing_retry, sticker_probability)."""
         payload = json.loads(task.input_json or "{}")
-        snapshot = payload.get("target")
-        target = snapshot if isinstance(snapshot, dict) else None
-        joining = payload.get("joining") is True
-        # A task without a mute flag keeps the mute.
-        mute = payload.get("mute") is not False
+        target = snapshot if isinstance(snapshot := payload.get("target"), dict) else None
+        joining, sample = payload.get("joining") is True, payload.get("sample") is True
         action: dict[str, object] = {"target": target, "update_id": payload.get("update_id")}
-        if joining:
-            action.update({"joining": True, "update_json": payload["update_json"]})
-        else:
-            action["mute"] = mute
-        action.update(self._provenance(payload))
+        # A task without a mute flag keeps the mute.
+        action.update(
+            {"joining": True, "update_json": payload["update_json"]}
+            if joining
+            else {"mute": payload.get("mute") is not False}
+        )
+        action.update(self._bulk_action(payload))
 
         async def can_act() -> bool:
-            identifier = target["from"]["id"] if target is not None else None
+            identifier = None if sample or target is None else target["from"]["id"]
             update_id = payload.get("update_id")
             return (
                 identifier is None
@@ -373,47 +381,51 @@ class ModelTasks:
                 is None
             ) and await self._owns(task, max(now, int(time.time())))
 
+        sticker_prob: float | None = None
         if task.phase == "classify":
             if not await can_act():
                 await self.finish(task, "done", max(now, int(time.time())))
-                return
+                return False, None
             state = payload["state"]
             profile_match = await self._profile_match(payload, fetcher, token, can_act=can_act)
             # A history outage after inference must not force a second provider call.
             established = (profile_match is True or bool(models)) and await self._established_sender(
                 payload, task.chat_id
             )
-            bulk_ad = payload.get("bulk_ad") is True
-            spam = False if bulk_ad else profile_match and not established
+            spam = False if payload.get("bulk_ad") is True else profile_match and not established
             if spam is False and models and await can_act():
                 failures = payload["provider_failures"]
                 model = models[failures % len(models)]
                 file_id = None if joining else payload.get("sticker_file_id")
                 # Reserve the remaining lease for the provider call and the durable result.
-                deadline = now + LEASE_SECONDS - MODEL_TIMEOUT_SECONDS - 4
-                image = await sticker_image(fetcher, token, file_id, deadline=deadline)
+                image = await sticker_image(
+                    fetcher, token, file_id, deadline=now + LEASE_SECONDS - MODEL_TIMEOUT_SECONDS - 4
+                )
                 if file_id and not await can_act():
                     await self.finish(task, "done", max(now, int(time.time())))
-                    return
+                    return False, None
                 try:
                     probability = await spam_probability(fetcher, model, state, joining=joining, image=image)
                 except ModelRetryError as error:
                     retry = (error.retryable or failures + 1 < len(models)) and await can_act()
                     await self.finish(task, "classify" if retry else "done", max(now, int(time.time())), retry=retry)
-                    return
-                threshold = ESTABLISHED_SPAM_THRESHOLD if established else SPAM_THRESHOLD
-                spam = probability is not None and probability >= threshold
+                    return False, None
+                sticker_prob = probability if image is not None else None
+                spam = probability is not None and probability >= (
+                    ESTABLISHED_SPAM_THRESHOLD if established else SPAM_THRESHOLD
+                )
             now = max(now, int(time.time()))
             phase = "delete" if spam and await can_act() else "done"
             if not await self.finish(task, phase, now, action=action) or phase == "done":
-                return
+                return False, sticker_prob
             deletion = await self.claim(now, (task.chat_id, task.message_id), subject_id=task.subject_id)
             if deletion is None:
-                return
+                return True, sticker_prob
             task = deletion
         retry, deleted = await self._moderate(payload, task, fetcher, token, can_act=can_act)
         await self._record_model_signature(payload, deleted=deleted)
         await self.finish(task, "delete" if retry else "done", max(now, int(time.time())), retry=retry)
+        return retry, sticker_prob
 
     async def _record_model_signature(self, payload: dict[str, object], *, deleted: bool) -> None:
         """Run the bulk-ad hook only after this task actually deleted its target."""
@@ -433,8 +445,8 @@ class ModelTasks:
         can_act: Callable[[], Awaitable[bool]],
     ) -> tuple[bool, bool]:
         if payload.get("sample") is True:
-            # A sample closes its private forward and must never reach the punishing actions below.
-            return await self._close_sample(payload, task, can_act=can_act), False
+            # A sample closes its private forward and never reaches the punishing actions below.
+            return (await self._close_sample(payload, task, fetcher, token) if await can_act() else False), False
         target = payload.get("target")
         if not isinstance(target, dict):
             return False, False
@@ -457,26 +469,19 @@ class ModelTasks:
             )
         return response.status == HTTPStatus.SERVICE_UNAVAILABLE, response.target_deleted
 
-    async def _close_sample(
-        self, payload: dict[str, object], task: Task, *, can_act: Callable[[], Awaitable[bool]]
-    ) -> bool:
-        update_id = payload.get("update_id")
-        if self.on_sample_covered is None or type(update_id) is not int or not await can_act():
+    async def _close_sample(self, payload: dict[str, object], task: Task, fetcher: Fetch, token: str) -> bool:
+        uid = payload.get("update_id")
+        review = await self.store.review(self.bot_id, uid, int(time.time())) if type(uid) is int else None
+        if review is None or review.resolved_at is not None or type(uid) is not int:
             return False
-        return await self.on_sample_covered(task.chat_id, task.message_id, update_id)
-
-    async def closing(self, chat_id: int, message_id: int) -> bool:
-        """Return True while a matched message still waits for its action."""
-        with storage_errors():
-            row = await (
-                self.database.prepare(
-                    "SELECT 1 FROM model_tasks WHERE bot_id = ? AND chat_id = ? AND message_id = ? "
-                    "AND subject_id = 0 AND phase = 'delete'"
-                )
-                .bind(self.bot_id, chat_id, message_id)
-                .first()
-            )
-        return row is not None
+        try:
+            outcome = await close_covered_sample(fetcher, token, task.chat_id, task.message_id)
+        except TelegramError as error:
+            return error.retryable
+        if outcome is DeleteOutcome.RETRYABLE_FAILURE:
+            return True
+        await self.store.resolve_review(self.bot_id, uid, verdict="spam", outcome="covered", now=int(time.time()))
+        return False
 
     async def _profile_match(
         self, payload: dict[str, object], fetcher: Fetch, token: str, *, can_act: Callable[[], Awaitable[bool]]
@@ -503,7 +508,7 @@ class ModelTasks:
 
     async def _established_sender(self, payload: dict[str, object], chat_id: int) -> bool:
         target = payload.get("target")
-        if payload.get("joining") is True or not isinstance(target, dict):
+        if payload.get("joining") is True or payload.get("sample") is True or not isinstance(target, dict):
             return False
         identifier = user_id(target)
         return identifier is not None and await self.store.is_established(self.bot_id, chat_id, identifier)

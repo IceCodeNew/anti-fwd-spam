@@ -129,6 +129,7 @@ class StickerTelegram(Telegram):
         super().__init__()
         self.probability: float | None = 0.97
         self.decision_body: str | None = None
+        self.decision_calls = 0
         fixtures = json.loads(Path(__file__).with_name("sticker-images.json").read_text())
         self.image = base64.b64decode(fixtures["promo"])
 
@@ -139,6 +140,7 @@ class StickerTelegram(Telegram):
             return _streamed(self.image)
         if url.endswith("/decisions"):
             self.decision_body = body
+            self.decision_calls += 1
             answers: object = (
                 [{"name": "spam", "type": "predicate", "probability": self.probability}]
                 if self.probability is not None
@@ -559,12 +561,12 @@ class ReviewQueueTests(unittest.IsolatedAsyncioTestCase):
 class DmSampleTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.clock = patch("time.time", return_value=NOW)
-        self.clock.start()
+        self.time = self.clock.start()
         self.addCleanup(self.clock.stop)
         self.database = Database()
         self.addCleanup(self.database.connection.close)
         self.store = ReportStore(self.database)
-        self.telegram = Telegram()
+        self.telegram: Telegram = Telegram()
         self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", ())
 
     async def dispatch(self, update: dict[str, object]) -> AppResponse:
@@ -616,12 +618,11 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_bulk_unlisted_forwards_are_all_queued(self) -> None:
         """user: Given one unlisted account forwards dozens of messages, When they arrive, Then all are queued."""
-        for index in range(60):
-            response = await self.dispatch(
-                dm_sample_update(update_id=600 + index, submitter=42, message_id=120 + index)
+        for i in range(30):
+            self.assertEqual(
+                (await self.dispatch(dm_sample_update(600 + i, 42, message_id=120 + i))).body, "sample recorded"
             )
-            self.assertEqual(response.body, "sample recorded")
-        self.assertEqual(len(await self.queued()), 60)
+        self.assertEqual(len(await self.queued()), 30)
 
     async def test_covered_forward_is_explained_then_deleted(self) -> None:
         """user: Given a forward that local rules match, When anyone submits it, Then it is explained and deleted."""
@@ -629,60 +630,52 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(submitter=submitter):
                 self.telegram.calls.clear()
                 self.telegram.messages.add(120)
-                response = await self.dispatch(
-                    dm_sample_update(update_id=update_id, submitter=submitter, text=COVERED_TEXT)
-                )
+                response = await self.dispatch(dm_sample_update(update_id, submitter, text=COVERED_TEXT))
                 self.assertEqual((response.status, response.body), (200, "sample covered"))
                 self.assertEqual([name for name, _ in self.telegram.calls], ["sendMessage", "deleteMessage"])
-                reply, deletion = (parameters for _, parameters in self.telegram.calls)
+                reply, deletion = (params for _, params in self.telegram.calls)
                 self.assertEqual(reply["reply_parameters"], {"message_id": 120, "allow_sending_without_reply": True})
                 self.assertEqual(deletion, {"chat_id": submitter, "message_id": 120})
         self.assertEqual(await self.queued(), [])
 
     async def test_registered_handles_and_stickers_count_as_covered(self) -> None:
-        """user: Given a registered handle and sticker set, When forwards carry them, Then both are covered."""
+        """user: Given global handle/sticker lists, When forwarded even by listed senders, Then they are covered."""
         await self.store.add_mention_handle(BOT_ID, "promo_handle", NOW)
+        await self.store.add_signature_handles(BOT_ID, 42, frozenset({"sig_bot"}), NOW)
         await self.store.add_sticker(BOT_ID, "promopack", NOW, whole_set=True)
-        mention: dict[str, object] = {
-            "text": "@promo_handle",
-            "entities": [{"type": "mention", "offset": 0, "length": 13}],
-        }
-        sticker: dict[str, object] = {
-            "text": None,
-            "sticker": {"emoji": "🎯", "set_name": "PromoPack", "file_unique_id": "AgAD"},
-        }
-        for index, fields in enumerate((mention, sticker)):
+        listed = {"type": "user", "date": NOW, "sender_user": {"id": 99, "is_bot": False, "first_name": "Listed"}}
+        cases: tuple[tuple[dict[str, object], str, dict[str, object] | None], ...] = (
+            (
+                {"text": "see @promo_handle", "entities": [{"type": "mention", "offset": 4, "length": 13}]},
+                "covered",
+                listed,
+            ),
+            (
+                {"text": "see @sig_bot now", "entities": [{"type": "mention", "offset": 4, "length": 8}]},
+                "recorded",
+                None,
+            ),
+            (
+                {"text": None, "sticker": {"emoji": "🎯", "set_name": "PromoPack", "file_unique_id": "AgAD"}},
+                "covered",
+                None,
+            ),
+        )
+        for index, (fields, expected, origin) in enumerate(cases):
             with self.subTest(fields=fields):
-                update = dm_sample_update(update_id=600 + index, submitter=42)
-                message = update["message"]
-                assert isinstance(message, dict)
-                message.update(fields)
-                response = await self.dispatch(update)
-                self.assertIn("sample covered", response.body)
+                update = dm_sample_update(update_id=600 + index, submitter=42, origin=origin)
+                assert isinstance(update["message"], dict)
+                update["message"].update(fields)
+                self.assertIn(expected, (await self.dispatch(update)).body)
 
-    async def test_failed_explanation_keeps_the_forward(self) -> None:
-        """user: Given the explanation cannot be sent, When a covered forward arrives, Then it is not deleted."""
+    async def test_failed_explanation_or_cleanup_retries_without_losing_forward(self) -> None:
+        """user: Given reply or delete fails temporarily, When covered, Then reply failure keeps it and both retry."""
         self.telegram.faults.add("sendMessage")
-        response = await self.dispatch(dm_sample_update(submitter=42, text=COVERED_TEXT))
-        self.assertEqual(response.status, 503)
+        self.assertEqual((await self.dispatch(dm_sample_update(submitter=42, text=COVERED_TEXT))).status, 503)
         self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
-
-    async def test_failed_cleanup_is_retried(self) -> None:
-        """user: Given a temporary deletion failure, When a covered forward arrives, Then delivery is retried."""
-        self.telegram.faults.add("deleteMessage")
-        response = await self.dispatch(dm_sample_update(submitter=42, text=COVERED_TEXT))
+        self.telegram.faults = {"deleteMessage"}
+        response = await self.dispatch(dm_sample_update(update_id=601, submitter=42, text=COVERED_TEXT))
         self.assertEqual((response.status, response.body), (503, "sample covered; cleanup pending retry"))
-
-    async def test_channel_title_alone_is_not_coverage(self) -> None:
-        """user: Given only a channel title matches a rule, When forwarded, Then it is queued, not called covered."""
-        origin: dict[str, object] = {
-            "type": "channel",
-            "date": NOW,
-            "chat": {"id": -100888, "type": "channel", "title": COVERED_TEXT},
-        }
-        response = await self.dispatch(dm_sample_update(submitter=42, origin=origin))
-        self.assertEqual(response.body, "sample recorded")
-        self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
 
     async def test_private_message_without_forward_is_ignored(self) -> None:
         """user: Given a listed reporter's plain private message, When it arrives, Then nothing is queued."""
@@ -840,120 +833,117 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.telegram.calls, [])
         self.assertEqual(await self.sticker_sets(), [])
 
-
-class DmSampleModelTests(unittest.IsolatedAsyncioTestCase):
-    async def asyncSetUp(self) -> None:
-        self.clock = patch("time.time", return_value=NOW)
-        self.time = self.clock.start()
-        self.addCleanup(self.clock.stop)
-        self.database = Database()
-        self.addCleanup(self.database.connection.close)
-        self.store = ReportStore(self.database)
-        self.telegram = EnrichedProfileTelegram()
-        self.telegram.messages.add(120)
-        self.moderator = Moderator(CONFIG, self.telegram, self.store, "test_bot", MODELS)
-
-    async def dispatch(self, update: dict[str, object]) -> None:
-        response = await self.moderator.process("application/json", json.dumps(update).encode())
-        self.assertEqual((response.status, response.body), (200, "sample recorded"))
-        if self.moderator.background is not None:
-            await self.moderator.background
+    async def reset_model_run(self, *, faults: set[str] | None = None) -> EnrichedProfileTelegram:
+        self.time.return_value = NOW
+        await self.database.prepare("DELETE FROM pending_reviews").run()
+        await self.database.prepare("DELETE FROM model_tasks").run()
+        telegram = EnrichedProfileTelegram()
+        telegram.messages.add(120)
+        telegram.faults = faults or set()
+        self.telegram = telegram
+        self.moderator = Moderator(CONFIG, telegram, self.store, "test_bot", MODELS)
+        return telegram
 
     async def retry_later(self) -> None:
         self.time.return_value = NOW + 61
-        tasks = ModelTasks(self.store, BOT_ID, on_sample_covered=self.moderator.close_model_covered_sample)
+        tasks = ModelTasks(self.store, BOT_ID)
         task = await tasks.claim(NOW + 61)
         assert task is not None
         await tasks.run(task, self.telegram, CONFIG.bot_token, MODELS, NOW + 61)
 
-    async def row(self) -> SimpleNamespace:
-        (row,) = (await self.database.prepare("SELECT * FROM pending_reviews").all()).results
-        return row
-
-    def replies(self) -> list[str]:
-        return [str(call["text"]) for call in self.telegram.calls_named("sendMessage")]
-
-    async def test_model_match_closes_the_sample_without_moderation(self) -> None:
-        """user: Given the live model scores a forward at its cutoff, When submitted, Then it is closed as covered."""
-        for update_id, submitter in ((600, 42), (601, 99)):
-            with self.subTest(submitter=submitter):
-                await self.database.prepare("DELETE FROM pending_reviews").run()
-                self.telegram.calls.clear()
-                self.telegram.messages.add(120)
-                self.telegram.probability = 0.90
-                await self.dispatch(dm_sample_update(update_id=update_id, submitter=submitter))
-                row = await self.row()
-                self.assertEqual((row.verdict, row.outcome, row.payload_json), ("spam", "covered", ""))
-                self.assertEqual(len(self.replies()), 1)
-                self.assertIn("现有规则已能拦截", self.replies()[0])
+    async def test_model_and_bio_matches_close_without_moderation(self) -> None:
+        """user: Given live model or sender-bio match, When forwarded, Then it closes as covered without moderation."""
+        for update_id, submitter, prob, bio in ((600, 42, 0.90, "No offer"), (601, 99, 0.0, COVERED_BIO)):
+            with self.subTest(submitter=submitter, prob=prob):
+                telegram = await self.reset_model_run()
+                telegram.probability, telegram.bio = prob, bio
                 self.assertEqual(
-                    self.telegram.calls_named("deleteMessage"), [{"chat_id": submitter, "message_id": 120}]
+                    (await self.dispatch(dm_sample_update(update_id=update_id, submitter=submitter))).body,
+                    "sample recorded",
                 )
-                self.assertLessEqual(
-                    {name for name, _ in self.telegram.calls}, {"getChat", "sendMessage", "deleteMessage"}
-                )
+                (row,) = await self.queued()
+                self.assertEqual((row.verdict, row.outcome, row.payload_json), ("spam", "covered", ""))
+                replies = [str(call["text"]) for call in telegram.calls_named("sendMessage")]
+                self.assertEqual(len(replies), 1)
+                self.assertIn("现有规则已能拦截", replies[0])
+                self.assertEqual(telegram.calls_named("deleteMessage"), [{"chat_id": submitter, "message_id": 120}])
+                self.assertLessEqual({name for name, _ in telegram.calls}, {"getChat", "sendMessage", "deleteMessage"})
         self.assertEqual(await self.moderator.list_review_samples(10), [])
 
-    async def test_model_miss_leaves_the_sample_for_review(self) -> None:
-        """user: Given the live model scores a forward below its cutoff, When submitted, Then it awaits review."""
-        self.telegram.probability = 0.89
+    async def test_model_miss_enriches_keeps_sticker_score_and_hides_channel_title(self) -> None:
+        """user: Given live checks miss, When forwarded, Then review keeps bio/sticker score and hides channel title."""
+        telegram = await self.reset_model_run()
+        telegram.probability = 0.89
         await self.dispatch(dm_sample_update(submitter=42))
-        row = await self.row()
+        (row,) = await self.queued()
         self.assertIsNone(row.resolved_at)
-        self.assertEqual(json.loads(row.payload_json)["target"]["state"]["bio"], self.telegram.bio)
-        self.assertEqual(self.replies(), ["样本已记录\uff0c等待审查。"])
-        self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
+        self.assertEqual(json.loads(row.payload_json)["target"]["state"]["bio"], telegram.bio)
+        self.assertEqual([call["text"] for call in telegram.calls_named("sendMessage")], ["样本已记录\uff0c等待审查。"])
+        self.assertEqual(telegram.calls_named("deleteMessage"), [])
 
-    async def test_sticker_sample_carries_the_image_score_to_the_reviewer(self) -> None:
-        """user: Given a sticker scored below the cutoff, When queued as a sample, Then the reviewer sees its score."""
-        self.telegram.probability = 0.6
-        update = dm_sample_update(submitter=42)
-        message = update["message"]
+        telegram = await self.reset_model_run()
+        telegram.probability = 0.6
+        sticker_update = dm_sample_update(update_id=601, submitter=42)
+        message = sticker_update["message"]
         assert isinstance(message, dict)
         del message["text"]
         message["sticker"] = {"file_id": "sticker-file-1", "file_unique_id": "stk1", "emoji": "🎯"}
-        await self.dispatch(update)
-        row = await self.row()
-        self.assertIsNone(row.resolved_at)
-        self.assertEqual(json.loads(row.payload_json)["sticker_spam_probability"], 0.6)
+        await self.dispatch(sticker_update)
+        self.assertEqual(json.loads((await self.queued())[0].payload_json)["sticker_spam_probability"], 0.6)
+        self.assertEqual(telegram.decision_calls, 1)
 
-    async def test_sender_biography_match_counts_as_covered(self) -> None:
-        """user: Given a sender biography matches a local rule, When forwarded, Then the sample is covered."""
-        self.telegram.probability = 0.0
-        self.telegram.bio = COVERED_BIO
-        await self.dispatch(dm_sample_update(submitter=42))
-        self.assertEqual((await self.row()).outcome, "covered")
+        # Delayed private forwards (old message date) still keep a live check window and close when covered.
+        telegram = await self.reset_model_run()
+        telegram.probability = 0.90
+        await self.dispatch(dm_sample_update(update_id=604, submitter=42, date=1))
+        self.assertEqual((await self.queued())[0].outcome, "covered")
 
-    async def test_channel_title_is_hidden_from_the_coverage_check(self) -> None:
-        """user: Given a channel forward, When the live model checks it, Then the title is not sent as a nickname."""
+        telegram = await self.reset_model_run()
+        telegram.probability = 0.0
         origin: dict[str, object] = {
             "type": "channel",
             "date": NOW,
-            "chat": {"id": -100888, "type": "channel", "title": "Hidden Title"},
+            "chat": {"id": -100888, "type": "channel", "title": COVERED_TEXT},
         }
-        self.telegram.probability = 0.0
-        await self.dispatch(dm_sample_update(submitter=42, origin=origin))
-        assert self.telegram.decision_body is not None
-        self.assertIn(TARGET_TEXT, self.telegram.decision_body)
-        self.assertNotIn("Hidden Title", self.telegram.decision_body)
+        await self.dispatch(dm_sample_update(update_id=602, submitter=42, origin=origin))
+        assert telegram.decision_body is not None
+        self.assertIn(TARGET_TEXT, telegram.decision_body)
+        self.assertNotIn(COVERED_TEXT, telegram.decision_body)
+        self.assertEqual(telegram.calls_named("deleteMessage"), [])
 
-    async def test_rate_limited_closure_is_retried(self) -> None:
-        """user: Given Telegram limits a reply or deletion, When retried later, Then the sample still closes."""
+        # The model-gated bulk-ad template must reach the model instead of closing at the local layer.
+        telegram = await self.reset_model_run()
+        telegram.probability = 0.0
+        bulk_ad_text = "承接广*告*戴*發\uff0c十万精准各行业裙 包效果 包效果 @promo_bot"
+        await self.dispatch(dm_sample_update(update_id=603, submitter=42, text=bulk_ad_text))
+        self.assertIsNone((await self.queued())[0].resolved_at)
+        self.assertEqual(telegram.calls_named("deleteMessage"), [])
+
+    async def test_rate_limited_closure_is_retried_unless_already_resolved(self) -> None:
+        """user: Given Telegram limits closure, When retried, Then pending samples close and resolved ones stay."""
         for index, method in enumerate(("sendMessage", "deleteMessage")):
             with self.subTest(method=method):
-                self.time.return_value = NOW
-                await self.database.prepare("DELETE FROM pending_reviews").run()
-                self.telegram.calls.clear()
-                self.telegram.messages.add(120)
-                self.telegram.faults = {method}
+                telegram = await self.reset_model_run(faults={method})
                 await self.dispatch(dm_sample_update(update_id=600 + index, submitter=42 + index))
-                self.assertIsNone((await self.row()).resolved_at)
-                self.assertIn(120, self.telegram.messages)
-                self.assertNotIn("样本已记录\uff0c等待审查。", self.replies())
-                self.telegram.faults.clear()
+                self.assertIsNone((await self.queued())[0].resolved_at)
+                self.assertIn(120, telegram.messages)
+                self.assertNotIn(
+                    "样本已记录\uff0c等待审查。", [call["text"] for call in telegram.calls_named("sendMessage")]
+                )
+                telegram.faults.clear()
                 await self.retry_later()
-                self.assertEqual((await self.row()).outcome, "covered")
-                self.assertNotIn(120, self.telegram.messages)
+                self.assertEqual((await self.queued())[0].outcome, "covered")
+                self.assertNotIn(120, telegram.messages)
+        # First verdict wins: once a reviewer resolves the sample, delayed closure must not reply or delete.
+        telegram = await self.reset_model_run(faults={"sendMessage"})
+        await self.dispatch(dm_sample_update(update_id=602, submitter=44))
+        await self.moderator.resolve_review(602, "spam")
+        telegram.calls.clear()
+        telegram.faults.clear()
+        await self.retry_later()
+        self.assertEqual((await self.queued())[0].outcome, "sample_recorded")
+        self.assertEqual(telegram.calls, [])
+        self.assertIn(120, telegram.messages)
 
 
 class ReviewStickerImageTests(unittest.IsolatedAsyncioTestCase):

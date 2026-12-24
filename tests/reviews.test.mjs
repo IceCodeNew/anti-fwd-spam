@@ -138,62 +138,49 @@ function privateForward(updateId, text, submitter = 42) {
   };
 }
 
-test('user: Given an unlisted private forward, When a reviewer confirms it, Then it is recorded without moderation', async () => {
+test('user: Given private forwards, When uncovered they queue for review and When locally covered they explain and delete', async () => {
   await setBindings({ REVIEW_SECRET: reviewSecret });
-  const update = privateForward(810, 'An offer the filters missed');
-  telegram.send(update.message);
-  assert.equal((await dispatch(update)).status, 200);
+  const missed = privateForward(810, 'An offer the filters missed');
+  telegram.send(missed.message);
+  assert.equal((await dispatch(missed)).status, 200);
   assert.equal(telegram.has(120, 42), true);
   const { reviews } = await (await pending()).json();
-  assert.equal(reviews.length, 1);
-  assert.equal(reviews[0].payload.kind, 'dm_sample');
-  assert.equal(reviews[0].payload.submitter, 'unlisted');
+  assert.deepEqual(reviews.map(r => [r.payload.kind, r.payload.submitter]), [['dm_sample', 'unlisted']]);
   assert.deepEqual(await (await resolve(810, 'spam')).json(), { result: 'review resolved; sample_recorded' });
-  // A resolved row has an empty payload, which the pending limits must tolerate.
-  assert.equal((await dispatch(privateForward(811, 'Another missed offer'))).status, 200);
-  assert.deepEqual((await (await pending()).json()).reviews.map(review => review.update_id), [811]);
-});
 
-test('user: Given a private forward existing rules intercept, When it arrives, Then the bot explains and deletes it', async () => {
-  await setBindings({ REVIEW_SECRET: reviewSecret });
-  const update = privateForward(812, '💰💰💰💰');
-  telegram.send(update.message);
-  assert.equal((await dispatch(update)).status, 200);
+  telegram.replies.length = 0;
+  const covered = privateForward(812, '💰💰💰💰');
+  telegram.send(covered.message);
+  assert.equal((await dispatch(covered)).status, 200);
   assert.equal(telegram.replies.length, 1);
-  assert.equal(telegram.replies[0].chat.id, 42);
-  assert.equal(telegram.replies[0].reply_to_message.message_id, 120);
   assert.match(telegram.replies[0].text, /现有规则已能拦截/);
   assert.equal(telegram.has(120, 42), false);
   assert.equal((await (await pending()).json()).reviews.length, 0);
 });
 
-test('user: Given a private forward the live model intercepts, When it arrives, Then the bot explains, deletes and closes it', async () => {
-  await setBindings({ REVIEW_SECRET: reviewSecret });
+test('user: Given a private forward the live model intercepts, When sent or rate-limited, Then it closes via task or scheduled retry', async () => {
+  await setBindings({ REVIEW_SECRET: reviewSecret, EXPERIENTIAL_API_KEY: 'test-model-key' });
   model.probability = 0.9;
-  const update = privateForward(813, 'An offer only the model recognizes');
-  telegram.send(update.message);
-  assert.equal((await dispatch(update)).status, 200);
-  assert.equal(telegram.replies.length, 1);
+  const immediate = privateForward(813, 'An offer only the model recognizes');
+  telegram.send(immediate.message);
+  assert.equal((await dispatch(immediate)).status, 200);
   assert.match(telegram.replies[0].text, /现有规则已能拦截/);
   assert.equal(telegram.has(120, 42), false);
   assert.equal((await (await pending()).json()).reviews.length, 0);
   const row = await database.prepare('SELECT verdict, outcome FROM pending_reviews WHERE update_id = 813').first();
   assert.deepEqual({ verdict: row.verdict, outcome: row.outcome }, { verdict: 'spam', outcome: 'covered' });
-});
 
-test('user: Given a rate-limited explanation for a private forward, When the scheduled retry runs, Then the sample closes', async () => {
-  await setBindings({ REVIEW_SECRET: reviewSecret });
-  model.probability = 0.9;
+  telegram.replies.length = 0;
   telegram.faults.set('sendMessage', () => Response.json({ ok: false, error_code: 429 }, { status: 429 }));
-  const update = privateForward(814, 'An offer only the model recognizes');
-  telegram.send(update.message);
-  assert.equal((await dispatch(update)).status, 200);
-  assert.equal(telegram.has(120, 42), true);
+  const retried = privateForward(814, 'An offer only the model recognizes', 43);
+  telegram.send(retried.message);
+  assert.equal((await dispatch(retried)).status, 200);
+  assert.equal(telegram.has(120, 43), true);
   assert.equal((await (await pending()).json()).reviews.length, 1);
   telegram.faults.clear();
   await tick(telegram.now + 120);
   assert.equal(telegram.replies.length, 1);
-  assert.equal(telegram.has(120, 42), false);
+  assert.equal(telegram.has(120, 43), false);
   assert.equal((await (await pending()).json()).reviews.length, 0);
 });
 

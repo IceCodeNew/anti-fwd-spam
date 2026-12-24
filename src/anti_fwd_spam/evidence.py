@@ -373,8 +373,8 @@ class ReportStore:
             json.dumps(sorted(handles)),
         )
 
-    async def has_mention_handle(self, bot_id: int, chat_id: int, handles: frozenset[str]) -> bool:
-        """Look up the message's authored handles in the /bs list and this chat's signature list."""
+    async def has_mention_handle(self, bot_id: int, chat_id: int | None, handles: frozenset[str]) -> bool:
+        """Look up the message's authored handles in the /bs list and, when chat_id is set, this chat's signatures."""
         listed = json.dumps(sorted(handles))
         return await self._exists(
             "SELECT 1 FROM blacklisted_mention_handles "

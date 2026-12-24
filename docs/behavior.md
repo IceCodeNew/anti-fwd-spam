@@ -4,7 +4,7 @@ This document is the bot's behavior contract for authenticated Telegram updates.
 
 ## Scope and authorization
 
-The Worker accepts authenticated Telegram `message` and `edited_message` updates at `POST /webhook` and rejects invalid payloads without moderation. Private messages are ignored except for supported commands and listed-reporter sample forwards. A forwarded message is never a command in any chat because Telegram preserves original command entities on forwards.
+The Worker accepts authenticated Telegram `message` and `edited_message` updates at `POST /webhook` and rejects invalid payloads without moderation. Private messages are ignored except for supported commands and [sample forwards](#external-review-of-unlisted-reports). A forwarded message is never a command in any chat because Telegram preserves original command entities on forwards.
 
 A **listed reporter** is a user ID or sender-chat ID in `REPORTER_IDS`. Sender-chat identities are checked alone (compatibility `from` never authorizes them); ordinary users must be non-bot senders. Authorization is rechecked on every delivery and retry.
 
@@ -90,7 +90,10 @@ All providers share two static prompts in [`src/anti_fwd_spam/rules.py`](../src/
 
 Valid unlisted reports (mention replies and bare `/bs` replies) queue a D1 entry with reporter/target IDs, bounded model input (no media IDs), and `payload.spam_threshold` (recorded at enqueue time, preserved on enrichment/redelivery, defaulting to 0.90 for private samples or legacy rows). After the webhook responds, background enrichment adds profile lookups and—for newly queued sticker reports when a provider is configured—runs one single-attempt classification against the first provider to attach `payload.sticker_spam_probability` if still pending. Earlier verdicts take precedence; redelivery never duplicates or refreshes entries; entries expire with report evidence.
 
-**Private DM samples**: When `REVIEW_SECRET` is set, a listed reporter can forward a message in private chat to queue a `dm_sample` entry (rebuilt with origin sender identity, hidden-origin name, or chat/channel ID and title), enriched in background and acknowledged in DM. Every payload records its `kind`. Resolving a `dm_sample` records `sample_recorded` (`spam`) or `kept` (`not_spam`) without moderating or registering anything. Unlisted, edited, unsupported-origin, or non-forward DMs (other than commands) are ignored.
+**Private DM samples**: With `REVIEW_SECRET` set, any non-bot user can forward a message in private chat (rebuilt with origin sender, hidden name, or chat/channel ID and title; edited, unsupported-origin, or non-forward DMs are ignored).
+
+- **Coverage check**: Checked as a low-history group post—local rules (patterns, global mention-handle blacklist, sticker lists), then durable [model classification](#model-classification) (profiles, prompt, inclusive `SPAM_THRESHOLD`, retries, failover); excludes chat/channel titles, account/source blacklists, and per-chat signature handles. On a match, replies that existing rules already intercept it (without naming the rule) and deletes the forward: local matches queue nothing; profile/model matches close the entry as `covered` (excluded from `/reviews/samples`). Failed replies keep the forward; retryable failures retry (and may repeat the reply); exhausted retries stay pending.
+- **Queue and resolution**: Unmatched forwards queue as `dm_sample` with `payload.submitter` (`listed`/`unlisted`), acknowledged and enriched after the first check leaves them uncovered (keeping default `payload.spam_threshold` 0.90 for the reviewer's estimate and `payload.sticker_spam_probability` as an image hint; low model scores are expected and never disprove a sample). The reviewer judges every sample—judging `unlisted` submissions more cautiously as untrusted input—and only a `spam` verdict (`sample_recorded`, never moderating or registering anything) allows rule development. First verdict wins; every review payload records its `kind`.
 
 **HTTP API** (enabled only when `REVIEW_SECRET` is set; authenticated via `X-Review-Secret`, otherwise 404):
 

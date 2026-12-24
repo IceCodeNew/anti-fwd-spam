@@ -2269,5 +2269,183 @@
       "kind": "synthetic negative control",
       "notes": "Ordinary merchant payment collection before the new year; not recruitment."
     }
+  },
+  {
+    "name": "short-drama-hook-caption-handle",
+    "category": "short-drama-promotion",
+    "spam": true,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"
+    },
+    "source": {
+      "date": "2026-12-19",
+      "kind": "desensitized escaped sample",
+      "notes": "Plot-hook caption with a watch-drama account handle; names and handle fictionalized, poster image not part of model input."
+    }
+  },
+  {
+    "name": "short-drama-hook-reply-promo",
+    "category": "short-drama-promotion",
+    "spam": true,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "账本之上无人生还 这立意放短剧圈真是降维打击",
+      "reply_to_message": {
+        "from": {
+          "first_name": "Member"
+        },
+        "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"
+      }
+    },
+    "source": {
+      "date": "2026-12-19",
+      "kind": "desensitized escaped sample",
+      "notes": "Praise-hook reply to an in-group short-drama promotion carrying the watch account handle; coordinated same-minute promotion."
+    }
+  },
+  {
+    "name": "short-drama-hook-reply-promo-2",
+    "category": "short-drama-promotion",
+    "spam": true,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "阿强隐身十三年提个西瓜回来平事 出场气场直接拉满",
+      "reply_to_message": {
+        "from": {
+          "first_name": "Member"
+        },
+        "text": "西总一只白瓷茶杯撬动南洋牌桌 @<drama_bot>"
+      }
+    },
+    "source": {
+      "date": "2026-12-19",
+      "kind": "desensitized escaped sample",
+      "notes": "Plot-hook reply to an in-group short-drama promotion carrying the watch account handle; coordinated same-minute promotion."
+    }
+  },
+  {
+    "name": "short-drama-discussion-no-handle",
+    "category": "short-drama-promotion",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "昨晚那集账本反转绝了，这立意放短剧圈真是降维打击，编剧是真敢写"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Ordinary plot discussion praising a short drama, no watch account entry point."
+    }
+  },
+  {
+    "name": "short-drama-review-recommendation",
+    "category": "short-drama-promotion",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "推荐一部短剧《南洋牌局》，茶杯串局那段拍得真好，视频平台搜剧名就能看全集"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Viewer recommendation naming the work, no account entry point."
+    }
+  },
+  {
+    "name": "short-drama-promo-warning-reply",
+    "category": "short-drama-promotion",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "又是这种短剧引流，管理员处理一下，@<drama_bot> 这种追剧号别点",
+      "reply_to_message": {
+        "from": {
+          "first_name": "Member"
+        },
+        "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"
+      }
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Warning/report reply quoting the promotion; mentioning the handle to warn is not promotion."
+    }
+  },
+  {
+    "name": "short-drama-handle-only",
+    "category": "short-drama-promotion",
+    "spam": false,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "text": "@<drama_bot>"
+    },
+    "source": {
+      "kind": "synthetic negative control",
+      "notes": "Bare account mention without hook copy is insufficient evidence."
+    }
+  },
+  {
+    "name": "short-drama-insomnia-caption-handle",
+    "category": "short-drama-promotion",
+    "spam": true,
+    "message": {
+      "from": {
+        "first_name": "Member"
+      },
+      "photo": [
+        {}
+      ],
+      "caption": "失眠点开 @drama_watch_bot 林总新集 直接追到凌晨",
+      "caption_entities": [
+        {
+          "type": "mention",
+          "offset": 5,
+          "length": 16
+        }
+      ]
+    },
+    "source": {
+      "date": "2026-12-20",
+      "kind": "desensitized escaped sample",
+      "notes": "Photo caption with insomnia/new-episode binge hook and mid-sentence watch-account handle; handle and title fictionalized."
+    }
+  },
+  {
+    "name": "short-drama-lunch-caption-handle",
+    "category": "short-drama-promotion",
+    "spam": true,
+    "message": {
+      "from": {
+        "first_name": "天天短剧🎬南洋风云"
+      },
+      "photo": [
+        {}
+      ],
+      "caption": "午休下饭神剧 @drama_watch_bot 阿强算力暗网第五集",
+      "caption_entities": [
+        {
+          "type": "mention",
+          "offset": 7,
+          "length": 16
+        }
+      ]
+    },
+    "source": {
+      "date": "2026-12-24",
+      "kind": "desensitized escaped sample",
+      "notes": "Photo caption, meal-time drama praise plus plot hook, mid-sentence watch-account mention entity, drama-branded nickname; handle, brand and names fictionalized."
+    }
   }
 ]

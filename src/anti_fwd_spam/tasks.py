@@ -508,7 +508,7 @@ class ModelTasks:
 
     async def _established_sender(self, payload: dict[str, object], chat_id: int) -> bool:
         target = payload.get("target")
-        if payload.get("joining") is True or payload.get("sample") is True or not isinstance(target, dict):
+        if payload.get("joining") is True or not isinstance(target, dict):
             return False
         identifier = user_id(target)
         return identifier is not None and await self.store.is_established(self.bot_id, chat_id, identifier)

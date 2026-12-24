@@ -19,7 +19,6 @@ from .constants import (
     MODEL_CONTENT_FIELDS,
     MODEL_TIMEOUT_SECONDS,
     SPAM_THRESHOLD,
-    UNLISTED_SAMPLE_SPAM_THRESHOLD,
 )
 from .evidence import MESSAGE_WINDOW_SECONDS, EvidenceError, PendingReview, ReportStore
 from .model import (
@@ -236,7 +235,7 @@ def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, includin
     *,
     source_id: int | None,
     sticker: tuple[str, bool] | None,
-    spam_threshold: float,
+    spam_threshold: float | None,
     kind: str = "report",
 ) -> dict[str, object]:
     """Shape one reported message into the bounded payload stored for external review."""
@@ -244,7 +243,7 @@ def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, includin
     sender_chat_id = sender_chat.get("id") if isinstance(sender_chat, dict) else None
     return {
         "kind": kind,
-        "spam_threshold": spam_threshold,
+        **({"spam_threshold": spam_threshold} if spam_threshold is not None else {}),
         "reporter_id": reporter_id(update),
         "source_id": source_id,
         "sticker": {"identity": sticker[0], "whole_set": sticker[1]} if sticker is not None else None,
@@ -297,7 +296,7 @@ def _sample_task(update: TelegramUpdate, target: dict[str, object], sender_id: i
 def _review_item(review: PendingReview) -> dict[str, object]:
     """Render one stored review or sample as the external review API's item shape."""
     payload = _parse_json_dict(review.payload_json)
-    if payload:
+    if payload and payload.get("kind") != "dm_sample":
         # Reviews queued before per-sender thresholds used the default cutoff.
         payload.setdefault("spam_threshold", SPAM_THRESHOLD)
     return {
@@ -753,7 +752,7 @@ class Moderator:
             target,
             source_id=None,
             sticker=None,
-            spam_threshold=SPAM_THRESHOLD if listed else UNLISTED_SAMPLE_SPAM_THRESHOLD,
+            spam_threshold=None,
             kind="dm_sample",
         )
         payload["submitter"] = "listed" if listed else "unlisted"
@@ -830,7 +829,8 @@ class Moderator:
             "target": {**(target_payload if isinstance(target_payload, dict) else {}), "state": state},
         }
         file_id = sticker_file_id(target)
-        if file_id is not None and self.models:
+        # Samples are messages the live model missed, so its score would mislead the reviewer.
+        if file_id is not None and self.models and payload.get("kind") != "dm_sample":
             image = await sticker_image(
                 self.fetcher, self.config.bot_token, file_id, deadline=time.time() + MODEL_TIMEOUT_SECONDS
             )

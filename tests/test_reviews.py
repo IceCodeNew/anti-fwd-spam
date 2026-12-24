@@ -587,7 +587,6 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((row.chat_id, row.target_message_id, row.target_sender_id, row.reporter_id), (99, 120, 33, 99))
         payload = json.loads(row.payload_json)
         self.assertEqual(payload["kind"], "dm_sample")
-        self.assertEqual(payload["spam_threshold"], 0.90)
         self.assertEqual(payload["target"]["state"]["nickname"], "Spammer")
         self.assertEqual(payload["target"]["state"]["message"]["text"], TARGET_TEXT)
         acknowledgements = self.telegram.calls_named("sendMessage")
@@ -601,9 +600,12 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         await self.dispatch(dm_sample_update(update_id=601, submitter=99))
         payloads = [json.loads(row.payload_json) for row in await self.queued()]
         self.assertEqual(
-            [(item["kind"], item["submitter"], item["spam_threshold"]) for item in payloads],
-            [("dm_sample", "unlisted", 0.95), ("dm_sample", "listed", 0.90)],
+            [(item["kind"], item["submitter"]) for item in payloads],
+            [("dm_sample", "unlisted"), ("dm_sample", "listed")],
         )
+        for entry in await self.moderator.list_pending_reviews(10):
+            assert isinstance(entry["payload"], dict)
+            self.assertNotIn("spam_threshold", entry["payload"])
         self.assertEqual([call["chat_id"] for call in self.telegram.calls_named("sendMessage")], [42, 99])
 
     async def test_bot_submission_is_ignored(self) -> None:
@@ -902,6 +904,19 @@ class DmSampleModelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(json.loads(row.payload_json)["target"]["state"]["bio"], self.telegram.bio)
         self.assertEqual(self.replies(), ["样本已记录\uff0c等待审查。"])
         self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
+
+    async def test_sticker_sample_exposes_no_model_score_to_the_reviewer(self) -> None:
+        """user: Given a sticker the live model misses, When queued as a sample, Then its low score is not shown."""
+        self.telegram.probability = 0.01
+        update = dm_sample_update(submitter=42)
+        message = update["message"]
+        assert isinstance(message, dict)
+        del message["text"]
+        message["sticker"] = {"file_id": "sticker-file-1", "file_unique_id": "stk1", "emoji": "🎯"}
+        await self.dispatch(update)
+        row = await self.row()
+        self.assertIsNone(row.resolved_at)
+        self.assertNotIn("sticker_spam_probability", json.loads(row.payload_json))
 
     async def test_sender_biography_match_counts_as_covered(self) -> None:
         """user: Given a sender biography matches a local rule, When forwarded, Then the sample is covered."""

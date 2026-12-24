@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { message } from './telegram-fake.mjs';
-import { database, dispatch, runtime, setBindings, telegram } from './worker-runtime.mjs';
+import { database, dispatch, model, runtime, setBindings, telegram, tick } from './worker-runtime.mjs';
 
 const reviewSecret = 'review-test-secret';
 const reviewHeaders = { 'x-review-secret': reviewSecret };
@@ -163,6 +163,36 @@ test('user: Given a private forward existing rules intercept, When it arrives, T
   assert.equal(telegram.replies[0].chat.id, 42);
   assert.equal(telegram.replies[0].reply_to_message.message_id, 120);
   assert.match(telegram.replies[0].text, /现有规则已能拦截/);
+  assert.equal(telegram.has(120, 42), false);
+  assert.equal((await (await pending()).json()).reviews.length, 0);
+});
+
+test('user: Given a private forward the live model intercepts, When it arrives, Then the bot explains, deletes and closes it', async () => {
+  await setBindings({ REVIEW_SECRET: reviewSecret });
+  model.probability = 0.9;
+  const update = privateForward(813, 'An offer only the model recognizes');
+  telegram.send(update.message);
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(telegram.replies.length, 1);
+  assert.match(telegram.replies[0].text, /现有规则已能拦截/);
+  assert.equal(telegram.has(120, 42), false);
+  assert.equal((await (await pending()).json()).reviews.length, 0);
+  const row = await database.prepare('SELECT verdict, outcome FROM pending_reviews WHERE update_id = 813').first();
+  assert.deepEqual({ verdict: row.verdict, outcome: row.outcome }, { verdict: 'spam', outcome: 'covered' });
+});
+
+test('user: Given a rate-limited explanation for a private forward, When the scheduled retry runs, Then the sample closes', async () => {
+  await setBindings({ REVIEW_SECRET: reviewSecret });
+  model.probability = 0.9;
+  telegram.faults.set('sendMessage', () => Response.json({ ok: false, error_code: 429 }, { status: 429 }));
+  const update = privateForward(814, 'An offer only the model recognizes');
+  telegram.send(update.message);
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(telegram.has(120, 42), true);
+  assert.equal((await (await pending()).json()).reviews.length, 1);
+  telegram.faults.clear();
+  await tick(telegram.now + 120);
+  assert.equal(telegram.replies.length, 1);
   assert.equal(telegram.has(120, 42), false);
   assert.equal((await (await pending()).json()).reviews.length, 0);
 });

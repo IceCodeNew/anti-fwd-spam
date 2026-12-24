@@ -279,6 +279,21 @@ def _pending_review_row(
     )
 
 
+def _sample_task(update: TelegramUpdate, target: dict[str, object], sender_id: int | None) -> dict[str, object]:
+    """Shape a private sample into the classification task its content would get from a new group member."""
+    payload: dict[str, object] = {
+        "sample": True,
+        "state": model_input(target),
+        "target": {"from": {"id": sender_id}} if sender_id is not None else None,
+        "profile_ids": profile_ids(target),
+        "update_id": update.update_id,
+        "bulk_ad": matches_bulk_ad(target),
+    }
+    if file_id := sticker_file_id(target):
+        payload["sticker_file_id"] = file_id
+    return payload
+
+
 def _review_item(review: PendingReview) -> dict[str, object]:
     """Render one stored review or sample as the external review API's item shape."""
     payload = _parse_json_dict(review.payload_json)
@@ -726,7 +741,9 @@ class Moderator:
         ):
             return AppResponse(200, "ignored")
         target, sender_id = rebuilt
-        if await self._sample_covered(update, target):
+        # Live filtering never inspects a sending chat's title, so the title must not count as coverage.
+        live = {**target, "from": {}} if "sender_chat" in target else target
+        if await self._sample_covered(update, live):
             return await self._close_covered_sample(update)
         listed = self.reporting.authorized(update)
         target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
@@ -740,33 +757,67 @@ class Moderator:
             kind="dm_sample",
         )
         payload["submitter"] = "listed" if listed else "unlisted"
-        queued = await self.store.enqueue_review(
-            self.actions.bot_id, _pending_review_row(update, target_info, payload, int(time.time()))
+        now = int(time.time())
+        await self.store.enqueue_review(self.actions.bot_id, _pending_review_row(update, target_info, payload, now))
+        tasks = ModelTasks(self.store, self.actions.bot_id, on_sample_covered=self.close_model_covered_sample)
+        # Enqueued on every delivery, so a redelivery repairs a review saved without its task.
+        queued = await tasks.enqueue(
+            update.chat_id, update.message_id, update.sent_at or now, _sample_task(update, live, sender_id), now
         )
-        self.background = self._enrich_review(update.update_id, target_info, target, payload) if queued else None
-        if queued:
-            with contextlib.suppress(TelegramError):
-                await self._reply_text(update, "样本已记录\uff0c等待审查。")
+        self.background = self._check_sample(tasks, update, target_info, target, payload) if queued else None
         return AppResponse(200, "sample recorded")
 
+    async def _check_sample(
+        self,
+        tasks: ModelTasks,
+        update: TelegramUpdate,
+        target_info: BanTarget,
+        target: dict[str, object],
+        payload: dict[str, object],
+    ) -> None:
+        """Run the live profile and model checks, then acknowledge and enrich a sample they do not cover."""
+        await self.run_task(tasks, update.chat_id, update.message_id)
+        update_id = update.update_id or 0
+        review = await self.store.review(self.actions.bot_id, update_id, int(time.time()))
+        if review is None or review.resolved_at is not None or await tasks.closing(update.chat_id, update.message_id):
+            return
+        with contextlib.suppress(TelegramError):
+            await self._reply_text(update, "样本已记录\uff0c等待审查。")
+        await self._enrich_review(update_id, target_info, target, payload)
+
     async def _sample_covered(self, update: TelegramUpdate, target: dict[str, object]) -> bool:
-        """Check whether deployed content rules would match the forwarded message from a new member."""
-        if "sender_chat" in target:
-            # Live filtering never inspects a sending chat's title, so a title match is not coverage.
-            target = {key: value for key, value in target.items() if key != "from"}
+        """Check whether local content rules would match the forwarded message from a new member."""
         if matches_bulk_ad(target):
             return False
         return await self._local_match(replace(update, message=target)) or await self.matches_sticker(target)
 
-    async def _close_covered_sample(self, update: TelegramUpdate) -> AppResponse:
+    async def _explain_and_delete(self, chat_id: int, message_id: int) -> DeleteOutcome:
         """Explain first, so a failed reply never makes the submitter's message vanish silently."""
-        await self._reply_text(update, "现有规则已能拦截这条消息\uff0c无需再提交样本\uff0c已删除你转发的消息。")
-        outcome = await delete_message(self.fetcher, self.config.bot_token, update.chat_id, update.message_id)
+        await self._reply_to(
+            chat_id, message_id, "现有规则已能拦截这条消息\uff0c无需再提交样本\uff0c已删除你转发的消息。"
+        )
+        return await delete_message(self.fetcher, self.config.bot_token, chat_id, message_id)
+
+    async def _close_covered_sample(self, update: TelegramUpdate) -> AppResponse:
+        outcome = await self._explain_and_delete(update.chat_id, update.message_id)
         if outcome is DeleteOutcome.RETRYABLE_FAILURE:
             return AppResponse(503, "sample covered; cleanup pending retry")
         if outcome is DeleteOutcome.PERMANENT_FAILURE:
             return AppResponse(200, "sample covered; cleanup rejected")
         return AppResponse(200, "sample covered")
+
+    async def close_model_covered_sample(self, chat_id: int, message_id: int, update_id: int) -> bool:
+        """Close a queued sample that live profile or model checks intercept; return True to retry."""
+        try:
+            outcome = await self._explain_and_delete(chat_id, message_id)
+        except TelegramError as error:
+            return error.retryable
+        if outcome is DeleteOutcome.RETRYABLE_FAILURE:
+            return True
+        await self.store.resolve_review(
+            self.actions.bot_id, update_id, verdict="spam", outcome="covered", now=int(time.time())
+        )
+        return False
 
     async def _enrich_review(
         self, update_id: int, target_info: BanTarget, target: dict[str, object], payload: dict[str, object]
@@ -897,14 +948,17 @@ class Moderator:
         return await self.report(update, source_id=source_id, remove_report=True)
 
     async def _reply_text(self, update: TelegramUpdate, text: str) -> None:
+        await self._reply_to(update.chat_id, update.message_id, text)
+
+    async def _reply_to(self, chat_id: int, message_id: int, text: str) -> None:
         await call_method(
             self.fetcher,
             self.config.bot_token,
             "sendMessage",
             {
-                "chat_id": update.chat_id,
+                "chat_id": chat_id,
                 "text": text,
-                "reply_parameters": {"message_id": update.message_id, "allow_sending_without_reply": True},
+                "reply_parameters": {"message_id": message_id, "allow_sending_without_reply": True},
             },
         )
 

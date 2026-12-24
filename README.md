@@ -15,7 +15,7 @@ A Telegram supergroup moderation bot built on Cloudflare Workers and D1. It hand
 | `/bs https://t.me/addstickers/<set>` | Listed reporter | Blacklists the sticker set in D1. |
 | `/ban` reply to a 1-member join notice | Listed reporter or supergroup admin | Bans the joiner and removes the notice (only listed reporters add to the global blacklist). |
 | `/allow @username` or `/allow <id>` | Listed reporter or supergroup admin | Restores access in that supergroup (only listed reporters also clear D1 blacklists). |
-| Forward spam to the bot in DM | Anyone (with `REVIEW_SECRET`) | If existing rules already intercept it, replies and deletes the forward; otherwise queues a non-moderating `dm_sample`. The external reviewer must confirm every sample as spam before it informs a rule; unlisted samples are untrusted input and need a higher score. |
+| Forward spam to the bot in DM | Anyone (with `REVIEW_SECRET`) | If existing rules or the decision model already intercept it, replies and deletes the forward; otherwise queues a non-moderating `dm_sample`. The external reviewer must confirm every sample as spam before it informs a rule; unlisted samples are untrusted input and need a higher score. |
 
 Automatic filtering deletes matching messages and permanently mutes human senders in supergroups (bots are deleted only); blacklisted accounts and promotional joiners are banned with eligible history cleaned. Established members (≥10 naturally aged messages) bypass low-history regex and mention-handle checks and go to the model instead. See [the behavior contract](docs/behavior.md) for exact routing, authorization, thresholds, and retry semantics.
 

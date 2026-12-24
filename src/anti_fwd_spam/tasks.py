@@ -119,12 +119,14 @@ class ModelTasks:
         bot_id: int,
         *,
         on_model_delete: Callable[[str], Awaitable[None]] | None = None,
+        on_sample_covered: Callable[[int, int, int], Awaitable[bool]] | None = None,
     ) -> None:
-        """Use this bot's D1 task namespace and optional post-deletion hook."""
+        """Use this bot's D1 task namespace, post-deletion hook and covered-sample hook, which returns True to retry."""
         self.store = store
         self.database = store.database
         self.bot_id = bot_id
         self.on_model_delete = on_model_delete
+        self.on_sample_covered = on_sample_covered
 
     async def enqueue(  # noqa: PLR0913 - Preserve the ordinary message API while adding an independent subject.
         self,
@@ -334,8 +336,10 @@ class ModelTasks:
         )
 
     @staticmethod
-    def _bulk_action(payload: dict[str, object]) -> dict[str, object]:
-        """Carry bulk-ad provenance into the independently leased delete phase."""
+    def _provenance(payload: dict[str, object]) -> dict[str, object]:
+        """Carry sample or bulk-ad provenance into the independently leased delete phase."""
+        if payload.get("sample") is True:
+            return {"sample": True}
         raw_json = payload.get("update_json")
         return (
             {"bulk_ad": True, "update_json": raw_json}
@@ -356,7 +360,7 @@ class ModelTasks:
             action.update({"joining": True, "update_json": payload["update_json"]})
         else:
             action["mute"] = mute
-        action.update(self._bulk_action(payload))
+        action.update(self._provenance(payload))
 
         async def can_act() -> bool:
             identifier = target["from"]["id"] if target is not None else None
@@ -407,7 +411,7 @@ class ModelTasks:
             if deletion is None:
                 return
             task = deletion
-        retry, deleted = await self._moderate(payload, fetcher, token, can_act=can_act)
+        retry, deleted = await self._moderate(payload, task, fetcher, token, can_act=can_act)
         await self._record_model_signature(payload, deleted=deleted)
         await self.finish(task, "delete" if retry else "done", max(now, int(time.time())), retry=retry)
 
@@ -420,8 +424,17 @@ class ModelTasks:
             await self.on_model_delete(raw_json)
 
     async def _moderate(
-        self, payload: dict[str, object], fetcher: Fetch, token: str, *, can_act: Callable[[], Awaitable[bool]]
+        self,
+        payload: dict[str, object],
+        task: Task,
+        fetcher: Fetch,
+        token: str,
+        *,
+        can_act: Callable[[], Awaitable[bool]],
     ) -> tuple[bool, bool]:
+        if payload.get("sample") is True:
+            # A sample closes its private forward and must never reach the punishing actions below.
+            return await self._close_sample(payload, task, can_act=can_act), False
         target = payload.get("target")
         if not isinstance(target, dict):
             return False, False
@@ -443,6 +456,27 @@ class ModelTasks:
                 update_id=update_id if type(update_id) is int else None,
             )
         return response.status == HTTPStatus.SERVICE_UNAVAILABLE, response.target_deleted
+
+    async def _close_sample(
+        self, payload: dict[str, object], task: Task, *, can_act: Callable[[], Awaitable[bool]]
+    ) -> bool:
+        update_id = payload.get("update_id")
+        if self.on_sample_covered is None or type(update_id) is not int or not await can_act():
+            return False
+        return await self.on_sample_covered(task.chat_id, task.message_id, update_id)
+
+    async def closing(self, chat_id: int, message_id: int) -> bool:
+        """Return True while a matched message still waits for its action."""
+        with storage_errors():
+            row = await (
+                self.database.prepare(
+                    "SELECT 1 FROM model_tasks WHERE bot_id = ? AND chat_id = ? AND message_id = ? "
+                    "AND subject_id = 0 AND phase = 'delete'"
+                )
+                .bind(self.bot_id, chat_id, message_id)
+                .first()
+            )
+        return row is not None
 
     async def _profile_match(
         self, payload: dict[str, object], fetcher: Fetch, token: str, *, can_act: Callable[[], Awaitable[bool]]

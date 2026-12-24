@@ -587,6 +587,7 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((row.chat_id, row.target_message_id, row.target_sender_id, row.reporter_id), (99, 120, 33, 99))
         payload = json.loads(row.payload_json)
         self.assertEqual(payload["kind"], "dm_sample")
+        self.assertEqual(payload["spam_threshold"], 0.90)
         self.assertEqual(payload["target"]["state"]["nickname"], "Spammer")
         self.assertEqual(payload["target"]["state"]["message"]["text"], TARGET_TEXT)
         acknowledgements = self.telegram.calls_named("sendMessage")
@@ -603,9 +604,7 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
             [(item["kind"], item["submitter"]) for item in payloads],
             [("dm_sample", "unlisted"), ("dm_sample", "listed")],
         )
-        for entry in await self.moderator.list_pending_reviews(10):
-            assert isinstance(entry["payload"], dict)
-            self.assertNotIn("spam_threshold", entry["payload"])
+        self.assertEqual([item["spam_threshold"] for item in payloads], [0.90, 0.90])
         self.assertEqual([call["chat_id"] for call in self.telegram.calls_named("sendMessage")], [42, 99])
 
     async def test_bot_submission_is_ignored(self) -> None:

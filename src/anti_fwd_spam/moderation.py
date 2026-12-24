@@ -235,7 +235,7 @@ def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, includin
     *,
     source_id: int | None,
     sticker: tuple[str, bool] | None,
-    spam_threshold: float | None,
+    spam_threshold: float,
     kind: str = "report",
 ) -> dict[str, object]:
     """Shape one reported message into the bounded payload stored for external review."""
@@ -243,7 +243,7 @@ def _review_payload(  # noqa: PLR0913 - One owner for the stored shape, includin
     sender_chat_id = sender_chat.get("id") if isinstance(sender_chat, dict) else None
     return {
         "kind": kind,
-        **({"spam_threshold": spam_threshold} if spam_threshold is not None else {}),
+        "spam_threshold": spam_threshold,
         "reporter_id": reporter_id(update),
         "source_id": source_id,
         "sticker": {"identity": sticker[0], "whole_set": sticker[1]} if sticker is not None else None,
@@ -296,7 +296,7 @@ def _sample_task(update: TelegramUpdate, target: dict[str, object], sender_id: i
 def _review_item(review: PendingReview) -> dict[str, object]:
     """Render one stored review or sample as the external review API's item shape."""
     payload = _parse_json_dict(review.payload_json)
-    if payload and payload.get("kind") != "dm_sample":
+    if payload:
         # Reviews queued before per-sender thresholds used the default cutoff.
         payload.setdefault("spam_threshold", SPAM_THRESHOLD)
     return {
@@ -747,13 +747,7 @@ class Moderator:
         listed = self.reporting.authorized(update)
         target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
         payload = _review_payload(
-            update,
-            target_info,
-            target,
-            source_id=None,
-            sticker=None,
-            spam_threshold=None,
-            kind="dm_sample",
+            update, target_info, target, source_id=None, sticker=None, spam_threshold=SPAM_THRESHOLD, kind="dm_sample"
         )
         payload["submitter"] = "listed" if listed else "unlisted"
         now = int(time.time())

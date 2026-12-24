@@ -14,13 +14,12 @@ from typing import TYPE_CHECKING
 from .actions import ADMIN_STATUSES, Actions, AppResponse, BanTarget, user_id
 from .constants import (
     ESTABLISHED_SPAM_THRESHOLD,
-    MAX_PENDING_SAMPLES_PER_SUBMITTER,
-    MAX_PENDING_UNLISTED_SAMPLES,
     MAX_SIGNATURE_CANDIDATES,
     MAX_TELEGRAM_ID,
     MODEL_CONTENT_FIELDS,
     MODEL_TIMEOUT_SECONDS,
     SPAM_THRESHOLD,
+    UNLISTED_SAMPLE_SPAM_THRESHOLD,
 )
 from .evidence import MESSAGE_WINDOW_SECONDS, EvidenceError, PendingReview, ReportStore
 from .model import (
@@ -732,29 +731,23 @@ class Moderator:
         listed = self.reporting.authorized(update)
         target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
         payload = _review_payload(
-            update, target_info, target, source_id=None, sticker=None, spam_threshold=SPAM_THRESHOLD, kind="dm_sample"
+            update,
+            target_info,
+            target,
+            source_id=None,
+            sticker=None,
+            spam_threshold=SPAM_THRESHOLD if listed else UNLISTED_SAMPLE_SPAM_THRESHOLD,
+            kind="dm_sample",
         )
         payload["submitter"] = "listed" if listed else "unlisted"
-        now = int(time.time())
-        row = _pending_review_row(update, target_info, payload, now)
-        if listed:
-            queued = await self.store.enqueue_review(self.actions.bot_id, row)
-        else:
-            queued = await self.store.enqueue_unlisted_sample(
-                self.actions.bot_id,
-                row,
-                per_submitter=MAX_PENDING_SAMPLES_PER_SUBMITTER,
-                total=MAX_PENDING_UNLISTED_SAMPLES,
-            )
+        queued = await self.store.enqueue_review(
+            self.actions.bot_id, _pending_review_row(update, target_info, payload, int(time.time()))
+        )
         self.background = self._enrich_review(update.update_id, target_info, target, payload) if queued else None
-        full = not queued and await self.store.review(self.actions.bot_id, update.update_id, now) is None
-        if queued or full:
+        if queued:
             with contextlib.suppress(TelegramError):
-                await self._reply_text(
-                    update,
-                    "待审样本已达上限\uff0c本条未记录\uff0c请稍后再转发。" if full else "样本已记录\uff0c等待审查。",
-                )
-        return AppResponse(200, "sample queue full" if full else "sample recorded")
+                await self._reply_text(update, "样本已记录\uff0c等待审查。")
+        return AppResponse(200, "sample recorded")
 
     async def _sample_covered(self, update: TelegramUpdate, target: dict[str, object]) -> bool:
         """Check whether deployed content rules would match the forwarded message from a new member."""

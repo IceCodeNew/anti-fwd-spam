@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import patch
 
-from anti_fwd_spam.constants import MAX_PENDING_SAMPLES_PER_SUBMITTER, MAX_PENDING_UNLISTED_SAMPLES
 from anti_fwd_spam.evidence import RETENTION_SECONDS, PendingReview, ReportStore
 from anti_fwd_spam.model import ModelConfig
 from anti_fwd_spam.moderation import Moderator
@@ -600,11 +599,8 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         await self.dispatch(dm_sample_update(update_id=601, submitter=99))
         payloads = [json.loads(row.payload_json) for row in await self.queued()]
         self.assertEqual(
-            [(item["kind"], item["submitter"]) for item in payloads],
-            [
-                ("dm_sample", "unlisted"),
-                ("dm_sample", "listed"),
-            ],
+            [(item["kind"], item["submitter"], item["spam_threshold"]) for item in payloads],
+            [("dm_sample", "unlisted", 0.95), ("dm_sample", "listed", 0.90)],
         )
         self.assertEqual([call["chat_id"] for call in self.telegram.calls_named("sendMessage")], [42, 99])
 
@@ -615,34 +611,12 @@ class DmSampleTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.queued(), [])
         self.assertEqual(self.telegram.calls, [])
 
-    async def test_unlisted_submitter_limit_reopens_after_a_verdict(self) -> None:
-        """user: Given one unlisted account at its limit, When it submits again, Then only it waits for a verdict."""
-        for index in range(MAX_PENDING_SAMPLES_PER_SUBMITTER):
-            await self.dispatch(dm_sample_update(update_id=600 + index, submitter=42))
-        response = await self.dispatch(dm_sample_update(update_id=650, submitter=42))
-        self.assertEqual((response.status, response.body), (200, "sample queue full"))
-        self.assertIn("上限", str(self.telegram.calls_named("sendMessage")[-1]["text"]))
-        self.assertEqual((await self.dispatch(dm_sample_update(update_id=651, submitter=43))).body, "sample recorded")
-        self.assertEqual((await self.dispatch(dm_sample_update(update_id=652, submitter=99))).body, "sample recorded")
-        await self.moderator.resolve_review(600, "not_spam")
-        self.assertEqual((await self.dispatch(dm_sample_update(update_id=653, submitter=42))).body, "sample recorded")
-
-    async def test_total_unlisted_limit_never_blocks_listed_reporters(self) -> None:
-        """user: Given many unlisted accounts fill the shared limit, When others submit, Then only listed ones queue."""
-        for index in range(MAX_PENDING_UNLISTED_SAMPLES):
-            await self.dispatch(dm_sample_update(update_id=600 + index, submitter=1000 + index))
-        self.assertEqual((await self.dispatch(dm_sample_update(update_id=700, submitter=42))).body, "sample queue full")
-        self.assertEqual((await self.dispatch(dm_sample_update(update_id=701, submitter=99))).body, "sample recorded")
-        self.assertEqual(len(await self.queued()), MAX_PENDING_UNLISTED_SAMPLES + 1)
-
-    async def test_redelivery_at_the_limit_sends_no_second_reply(self) -> None:
-        """user: Given a queued sample at the limit, When it is redelivered, Then no limit notice is sent."""
-        for index in range(MAX_PENDING_SAMPLES_PER_SUBMITTER):
-            await self.dispatch(dm_sample_update(update_id=600 + index, submitter=42))
-        self.telegram.calls.clear()
-        response = await self.dispatch(dm_sample_update(update_id=600, submitter=42))
-        self.assertEqual(response.body, "sample recorded")
-        self.assertEqual(self.telegram.calls_named("sendMessage"), [])
+    async def test_bulk_unlisted_forwards_are_all_queued(self) -> None:
+        """user: Given one unlisted account forwards dozens of messages, When they arrive, Then all are queued."""
+        for index in range(60):
+            response = await self.dispatch(dm_sample_update(update_id=600 + index, submitter=42))
+            self.assertEqual(response.body, "sample recorded")
+        self.assertEqual(len(await self.queued()), 60)
 
     async def test_covered_forward_is_explained_then_deleted(self) -> None:
         """user: Given a forward that local rules match, When anyone submits it, Then it is explained and deleted."""

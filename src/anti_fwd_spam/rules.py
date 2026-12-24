@@ -179,6 +179,17 @@ SPAM_PATTERNS = (
     re.compile(_resource_phrase("限", "[时時]", "免", "[费費]", "看", "禁", "[忌禁]", "[资資]", "源")),
     _pair_window(_RESOURCE_INDEX, _RESOURCE_USERS, 128),
     _pair_window(_RESOURCE_SEARCH, _RESOURCE_TERMS, 128),
+    # Whole-field guarantee fragments with no sentence context: a face-to-face
+    # payment superlative, or genuine-goods plus offline-inspection wording
+    # (separator-dotted or plain). The same words inside a sentence do not match.
+    re.compile(
+        r"\A\s*(?:当?面付|面交)[\W_]{0,3}天花板[\W_]{0,3}\Z"
+        r"|\A\s*天花板[\W_]{0,3}(?:当?面付|面交)[\W_]{0,3}\Z"
+    ),
+    re.compile(
+        r"\A\s*(?:保[\W_]{0,2}真[\W_]{0,2}正[\W_]{0,2}品|正[\W_]{0,2}品[\W_]{0,2}保[\W_]{0,2}真)"
+        r"[\W_]{0,2}(?:可|支持)?[\W_]{0,2}线[\W_]{0,2}下[\W_]{0,2}验(?:[\W_]{0,2}货)?[\W_]{0,3}\Z"
+    ),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

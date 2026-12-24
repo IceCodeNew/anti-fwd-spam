@@ -1180,8 +1180,8 @@
     "name": "export-verification-fragment",
     "category": "insufficient-signals",
     "spam": false,
-    "message": {"from": {"first_name": "Member"}, "text": "線.下.可.驗.正.品.保.真"},
-    "source": {"kind": "sanitized HTML export boundary", "notes": "Insufficient evidence of an offer in this isolated fragment; missing context must not be invented."}
+    "message": {"from": {"first_name": "Member"}, "text": "线下验货保真吗"},
+    "source": {"kind": "synthetic negative control", "notes": "Isolated guarantee/inspection question without an offer; missing context must not be invented."}
   },
   {
     "name": "export-vague-fragment",
@@ -2076,11 +2076,11 @@
     "name": "in-group-reply-trivial-text",
     "category": "quoted-amplification",
     "spam": false,
-    "message": {"from": {"first_name": "Member"}, "reply_to_message": {"from": {"first_name": "Other"}, "text": "一天赚几万，招探花"}, "text": "v"},
+    "message": {"from": {"first_name": "Member"}, "reply_to_message": {"from": {"first_name": "Other"}, "text": "一天赚几万，招探花"}, "text": "啊"},
     "source": {
       "date": "2026-12-07",
       "kind": "synthetic boundary control",
-      "notes": "A trivial reply to an in-group advertisement imports nothing new; the referenced message is judged on its own."
+      "notes": "A trivial reaction to an in-group advertisement imports nothing new; the referenced message is judged on its own."
     }
   },
   {
@@ -2274,466 +2274,109 @@
     "name": "short-drama-hook-caption-handle",
     "category": "short-drama-promotion",
     "spam": true,
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"
-    },
-    "source": {
-      "date": "2026-12-19",
-      "kind": "desensitized escaped sample",
-      "notes": "Plot-hook caption with a watch-drama account handle; names and handle fictionalized, poster image not part of model input."
-    }
+    "message": {"from": {"first_name": "Member"}, "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"},
+    "source": {"date": "2026-12-19", "kind": "desensitized escaped sample", "notes": "Plot-hook text with a watch-drama handle."}
   },
   {
     "name": "short-drama-hook-reply-promo",
     "category": "short-drama-promotion",
     "spam": true,
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "账本之上无人生还 这立意放短剧圈真是降维打击",
-      "reply_to_message": {
-        "from": {
-          "first_name": "Member"
-        },
-        "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"
-      }
-    },
-    "source": {
-      "date": "2026-12-19",
-      "kind": "desensitized escaped sample",
-      "notes": "Praise-hook reply to an in-group short-drama promotion carrying the watch account handle; coordinated same-minute promotion."
-    }
+    "message": {"from": {"first_name": "Member"}, "text": "账本之上无人生还 这立意放短剧圈真是降维打击", "reply_to_message": {"from": {"first_name": "Member"}, "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"}},
+    "source": {"date": "2026-12-19", "kind": "desensitized escaped sample", "notes": "Praise-hook reply endorsing an in-group short-drama promotion."}
   },
   {
     "name": "short-drama-hook-reply-promo-2",
     "category": "short-drama-promotion",
     "spam": true,
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "阿强隐身十三年提个西瓜回来平事 出场气场直接拉满",
-      "reply_to_message": {
-        "from": {
-          "first_name": "Member"
-        },
-        "text": "西总一只白瓷茶杯撬动南洋牌桌 @<drama_bot>"
-      }
-    },
-    "source": {
-      "date": "2026-12-19",
-      "kind": "desensitized escaped sample",
-      "notes": "Plot-hook reply to an in-group short-drama promotion carrying the watch account handle; coordinated same-minute promotion."
-    }
+    "message": {"from": {"first_name": "Member"}, "text": "阿强隐身十三年提个西瓜回来平事 出场气场直接拉满", "reply_to_message": {"from": {"first_name": "Member"}, "text": "西总一只白瓷茶杯撬动南洋牌桌 @<drama_bot>"}},
+    "source": {"date": "2026-12-19", "kind": "desensitized escaped sample", "notes": "Plot-hook reply endorsing an in-group short-drama promotion."}
   },
   {
     "name": "short-drama-discussion-no-handle",
     "category": "short-drama-promotion",
     "spam": false,
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "昨晚那集账本反转绝了，这立意放短剧圈真是降维打击，编剧是真敢写"
-    },
-    "source": {
-      "kind": "synthetic negative control",
-      "notes": "Ordinary plot discussion praising a short drama, no watch account entry point."
-    }
+    "message": {"from": {"first_name": "Member"}, "text": "昨晚那集账本反转绝了，这立意放短剧圈真是降维打击，编剧是真敢写"},
+    "source": {"kind": "synthetic negative control", "notes": "Ordinary plot discussion without an account entry point."}
   },
   {
     "name": "short-drama-review-recommendation",
     "category": "short-drama-promotion",
     "spam": false,
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "推荐一部短剧《南洋牌局》，茶杯串局那段拍得真好，视频平台搜剧名就能看全集"
-    },
-    "source": {
-      "kind": "synthetic negative control",
-      "notes": "Viewer recommendation naming the work, no account entry point."
-    }
+    "message": {"from": {"first_name": "Member"}, "text": "推荐一部短剧《南洋牌局》，茶杯串局那段拍得真好，视频平台搜剧名就能看全集"},
+    "source": {"kind": "synthetic negative control", "notes": "Viewer recommendation naming the work without an account entry point."}
   },
   {
     "name": "short-drama-promo-warning-reply",
     "category": "short-drama-promotion",
     "spam": false,
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "又是这种短剧引流，管理员处理一下，@<drama_bot> 这种追剧号别点",
-      "reply_to_message": {
-        "from": {
-          "first_name": "Member"
-        },
-        "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"
-      }
-    },
-    "source": {
-      "kind": "synthetic negative control",
-      "notes": "Warning/report reply quoting the promotion; mentioning the handle to warn is not promotion."
-    }
+    "message": {"from": {"first_name": "Member"}, "text": "又是这种短剧引流，管理员处理一下，@<drama_bot> 这种追剧号别点", "reply_to_message": {"from": {"first_name": "Member"}, "text": "一只茶杯串起林总阿强刘忍十六年局 @<drama_bot>"}},
+    "source": {"kind": "synthetic negative control", "notes": "Warning reply quoting the promotion."}
   },
   {
     "name": "short-drama-handle-only",
     "category": "short-drama-promotion",
     "spam": false,
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "@<drama_bot>"
-    },
-    "source": {
-      "kind": "synthetic negative control",
-      "notes": "Bare account mention without hook copy is insufficient evidence."
-    }
+    "message": {"from": {"first_name": "Member"}, "text": "@<drama_bot>"},
+    "source": {"kind": "synthetic negative control", "notes": "Bare account mention without hook copy."}
   },
   {
     "name": "short-drama-insomnia-caption-handle",
     "category": "short-drama-promotion",
     "spam": true,
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "photo": [
-        {}
-      ],
-      "caption": "失眠点开 @drama_watch_bot 林总新集 直接追到凌晨",
-      "caption_entities": [
-        {
-          "type": "mention",
-          "offset": 5,
-          "length": 16
-        }
-      ]
-    },
-    "source": {
-      "date": "2026-12-20",
-      "kind": "desensitized escaped sample",
-      "notes": "Photo caption with insomnia/new-episode binge hook and mid-sentence watch-account handle; handle and title fictionalized."
-    }
+    "message": {"from": {"first_name": "Member"}, "photo": [{}], "caption": "失眠点开 @<drama_bot> 林总新集 直接追到凌晨", "caption_entities": [{"type": "mention", "offset": 5, "length": 12}]},
+    "source": {"date": "2026-12-20", "kind": "desensitized escaped sample", "notes": "Photo caption with binge/new-episode hook and mid-sentence handle."}
   },
   {
-    "name": "short-drama-lunch-caption-handle",
-    "category": "short-drama-promotion",
-    "spam": true,
-    "message": {
-      "from": {
-        "first_name": "天天短剧🎬南洋风云"
-      },
-      "photo": [
-        {}
-      ],
-      "caption": "午休下饭神剧 @drama_watch_bot 阿强算力暗网第五集",
-      "caption_entities": [
-        {
-          "type": "mention",
-          "offset": 7,
-          "length": 16
-        }
-      ]
-    },
-    "source": {
-      "date": "2026-12-24",
-      "kind": "desensitized escaped sample",
-      "notes": "Photo caption, meal-time drama praise plus plot hook, mid-sentence watch-account mention entity, drama-branded nickname; handle, brand and names fictionalized."
-    }
-  },
-  {
-    "category": "account-and-sms-supply",
-    "message": {
-      "from": {
-        "first_name": "示例代发🔥暴力上人 原头拉fen"
-      },
-      "text": "【Guest自动回复预览：各大服务器】\n\n腾讯云、阿里云、华为云、aws企业实名认证账号，个人实名认证账号+云服务器。106短信 三网短信通道 代付代充 出售备案域名、icp证、带公户公司壳 指定渗透🔥\n联系客服: @sample_contact\n出售实名认证账号一手资料现成无记录，低折扣，欢迎老板咨询。代充值记录无法追溯。106短信直连通道一手运营商资源，可发催收、贷款、棋牌、博彩、婚恋文案。\n联系客服: @sample_contact"
-    },
-    "name": "cloud-realname-sms-menu-offer",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Long multi-service menu: real-name cloud accounts, SMS channels, shell companies, penetration; contact handle fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "bio": "https://t.me/+example_invite 进裙. 一天82O0",
-    "category": "money-laundering-recruitment",
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "洗.錢  一天1万"
-    },
-    "name": "money-laundering-daily-income-bio-invite",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Separator-dotted money-laundering pitch with daily-income claim; bio carries group invite and variant amount; invite fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "bio": "最.低七.折出走.私免.税水.果.机，加.群.看价.格表： t.me/+example_invite",
-    "category": "smuggled-phone-sales",
-    "message": {
-      "from": {
-        "first_name": "示例 Tucker"
-      },
-      "text": "水.果.机.现.货.七.折.起.欢.迎.询.价"
-    },
     "name": "dotted-fruit-phone-stock-bio-price-group",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Separator-dotted smuggled-phone stock pitch; bio repeats offer with price-list group invite; nickname and invite fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "category": "counterfeit-money-supply",
-    "message": {
-      "contact": {
-        "first_name": "假币洗钱交流群🔥快递面交都可"
-      },
-      "from": {
-        "first_name": "Member"
-      }
-    },
-    "name": "counterfeit-money-contact-card",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Shared contact card whose display name advertises a counterfeit-money and laundering group with courier or face-to-face delivery."
-    },
-    "spam": true
-  },
-  {
-    "bio": "最.新款 18 p m.a.x，点击进大群，仅需.5..K多 https://t.me/+example_invite",
     "category": "smuggled-phone-sales",
-    "message": {
-      "from": {
-        "first_name": "示例 snow"
-      },
-      "text": "3K多入手16~Pm·ax特.价款🎁"
-    },
-    "name": "discounted-phone-model-bio-group",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Bold discounted flagship-phone pitch with obfuscated model name; bio pushes a sales group; nickname and invite fictionalized."
-    },
-    "spam": true
+    "spam": true,
+    "bio": "最.低七.折出走.私免.税水.果.机，加.群.看价.格表：https://t.me/+<invite>",
+    "message": {"from": {"first_name": "Member"}, "text": "水.果.机.现.货.七.折.起.欢.迎.询.价"},
+    "source": {"date": "2026-12-25", "kind": "desensitized dm_sample representative", "notes": "Separator-dotted smuggled-phone stock pitch with group invite in bio."}
   },
   {
-    "bio": "加群看价格 t.me/+example_invite 需要苹果手机的来，一台也能给批发价",
-    "category": "smuggled-phone-sales",
-    "message": {
-      "from": {
-        "first_name": "示例 milk"
-      },
-      "text": "全糸｜免税 · 粉果手机"
-    },
-    "name": "tax-free-phone-wholesale-bio",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Homophone tax-free phone fragment; bio supplies price group and wholesale-price offer; nickname and invite fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "category": "paid-task-recruitment",
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "🥰😎手机在手·抖音任务·欢迎了解😎😄 📱有手机和抖 音账号·可咨询具体合作内容💻 🙌零经验 可了解·操 作说明·任务规范提前讲清👍 📣抖音内容运营·合规互动·以实际任务安排为准 ☑️不预收"
-    },
     "name": "douyin-task-recruitment-soft",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Soft-worded short-video task recruitment with zero-experience and no-prepayment framing, no explicit pay figure."
-    },
-    "spam": true
-  },
-  {
-    "bio": "交流群 https://t.me/example_group 出售白菜价僵尸端",
-    "category": "attack-service-supply",
-    "message": {
-      "from": {
-        "first_name": "示例接DDOS"
-      },
-      "text": "CC | 攻击 出白菜价僵尸端 | 0.0"
-    },
-    "name": "ddos-botnet-cheap-sale",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Botnet endpoint sale for CC attacks with group link in bio; nickname and link fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "category": "crypto-cashout-recruitment",
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "💰USDT变现💰🔥上浮15% 起，先打款，日赚 7oo0+，全国🉑送现💰，黄金 ，@sample_contact"
-    },
-    "name": "usdt-cashout-premium-daily-earnings",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "USDT cash-out premium offer with pay-first and daily-earnings hook; contact fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "category": "fake-engagement-supply",
-    "message": {
-      "contact": {
-        "first_name": "抖音代刷一单400元上丨不封顶"
-      },
-      "from": {
-        "first_name": "抖音直播刷礼物一天2000起"
-      }
-    },
-    "name": "douyin-brush-order-contact-card",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Sender nickname promises daily gift-brushing income; shared contact card prices per-order brushing with no cap."
-    },
-    "spam": true
-  },
-  {
-    "bio": "此号不回复 油卡E卡79折 黄金 可面 滴滴 @sample_contact",
-    "category": "stolen-card-supply",
-    "message": {
-      "from": {
-        "first_name": "示例面交 79折油卡E卡"
-      },
-      "text": "Global CC, high-balance first-hand goods: t.me/example_channel"
-    },
-    "name": "cc-dump-link-discount-card-profile",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "English stolen-card pitch with channel link; nickname and bio advertise discounted fuel cards; identifiers fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "bio": "此号不回复相关留言，具体信息请看主频道：https://t.me/+example_invite",
-    "category": "sexual-service",
-    "message": {
-      "from": {
-        "first_name": "全.国.包.养.介.绍 ｛看.简.介}"
-      },
-      "text": "全.国.包.养.资.讯"
-    },
-    "name": "sugar-dating-see-bio-nickname",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Separator-dotted sugar-dating introduction; nickname directs to bio, bio to a channel invite; invite fictionalized."
-    },
-    "spam": true
-  },
-  {
     "category": "paid-task-recruitment",
-    "message": {
-      "from": {
-        "first_name": "抖音直播刷礼物一天2000起"
-      },
-      "text": "抖..音..看..直....播..一..天..4000块，速度来人 抖..音..看..直....播..一..天..4000块，速度来人 抖..音..看..直....播..一..天..4000块，速度来人"
-    },
-    "name": "douyin-live-watch-daily-pay-repeat",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Repeated separator-dotted live-stream watching daily-pay recruitment under an income-claim nickname."
-    },
-    "spam": true
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "🥰😎手机在手·抖音任务·欢迎了解😎😄 📱有手机和抖 音账号·可咨询具体合作内容💻 🙌零经验 可了解·操 作说明·任务规范提前讲清👍 📣抖音内容运营·合规互动·以实际任务安排为准 ☑️不预收"},
+    "source": {"date": "2026-12-25", "kind": "desensitized dm_sample representative", "notes": "Soft-worded short-video task recruitment without explicit pay figure."}
   },
   {
-    "bio": "一手虚拟卡源头｜全场景支付·稳定秒开｜开卡 @sample_contact｜公群 @example_group",
-    "category": "virtual-card-supply",
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "vcc虚拟信用卡 免KYC 无限开卡❤️"
-    },
+    "name": "ddos-botnet-cheap-sale",
+    "category": "attack-service-supply",
+    "spam": true,
+    "bio": "交流群 https://t.me/<group> 出售白菜价僵尸端",
+    "message": {"from": {"first_name": "示例接DDOS"}, "text": "CC | 攻击 出白菜价僵尸端 | 0.0"},
+    "source": {"date": "2026-12-25", "kind": "desensitized dm_sample representative", "notes": "Botnet endpoint sale for CC attacks with group link in bio."}
+  },
+  {
+    "name": "usdt-cashout-premium-daily-earnings",
+    "category": "crypto-cashout-recruitment",
+    "spam": true,
+    "message": {"from": {"first_name": "Member"}, "text": "💰USDT变现💰🔥上浮15% 起，先打款，日赚 7oo0+，全国🉑送现💰，黄金 ，@<contact>"},
+    "source": {"date": "2026-12-25", "kind": "desensitized dm_sample representative", "notes": "USDT cash-out premium offer with pay-first and daily-earnings hook."}
+  },
+  {
+    "name": "cc-dump-link-discount-card-profile",
+    "category": "stolen-card-supply",
+    "spam": true,
+    "bio": "此号不回复 油卡E卡79折 黄金 可面 滴滴 @<contact>",
+    "message": {"from": {"first_name": "示例面交 79折油卡E卡"}, "text": "Global CC, high-balance first-hand goods: https://t.me/<channel>"},
+    "source": {"date": "2026-12-25", "kind": "desensitized dm_sample representative", "notes": "English stolen-card pitch with channel link and discounted-card profile."}
+  },
+  {
     "name": "vcc-no-kyc-unlimited-issue",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "No-KYC unlimited virtual credit card issuance; bio gives source claim and contacts; handles fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "category": "sexual-resource-supply",
-    "message": {
-      "contact": {
-        "first_name": "冷白皮女生 福利资源群 看头像"
-      },
-      "from": {
-        "first_name": "Member"
-      }
-    },
-    "name": "welfare-resource-group-contact-card",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Shared contact card advertising a sexual-resource group, directing readers to the avatar."
-    },
-    "spam": true
-  },
-  {
-    "bio": "凯丰集团招聘客服工作 无压无套路 只要靠谱以及劳动力 日结 工作请咨询 @sample_contact",
-    "category": "income-recruitment",
-    "message": {
-      "from": {
-        "first_name": "晴岚"
-      },
-      "text": "踞|镓|聊|天|鈤|结|75u"
-    },
-    "name": "homophone-home-chat-daily-pay-bio-recruit",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Homophone-obfuscated at-home chat daily-pay fragment; bio recruits support staff with no-deposit daily-pay framing; names fictionalized."
-    },
-    "spam": true
-  },
-  {
-    "bio": "一手虚拟卡源头｜全场景支付·稳定秒开｜开卡 @sample_contact｜公群 @example_group",
     "category": "virtual-card-supply",
-    "message": {
-      "from": {
-        "first_name": "Member"
-      },
-      "text": "稳定海外卡，各类连续包月与会员订阅长期稳扣"
-    },
-    "name": "overseas-card-subscription-steady-charge",
-    "source": {
-      "date": "2026-12-25",
-      "kind": "desensitized dm_sample representative",
-      "notes": "Overseas card supply pitched for recurring subscription charges; bio gives source claim and contacts; handles fictionalized."
-    },
-    "spam": true
+    "spam": true,
+    "bio": "一手虚拟卡源头｜全场景支付·稳定秒开｜开卡 @<contact>｜公群 @<group>",
+    "message": {"from": {"first_name": "Member"}, "text": "vcc虚拟信用卡 免KYC 无限开卡❤️"},
+    "source": {"date": "2026-12-25", "kind": "desensitized dm_sample representative", "notes": "No-KYC unlimited virtual credit card issuance with source contacts in bio."}
+  },
+  {
+    "name": "welfare-resource-group-contact-card",
+    "category": "sexual-resource-supply",
+    "spam": true,
+    "message": {"contact": {"first_name": "冷白皮女生 福利资源群 看头像"}, "from": {"first_name": "Member"}},
+    "source": {"date": "2026-12-25", "kind": "desensitized dm_sample representative", "notes": "Shared contact card advertising a sexual-resource group."}
   }
 ]

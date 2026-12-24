@@ -128,6 +128,45 @@ test('user: Given a queued report, When the verdict is not spam, Then the messag
   assert.deepEqual({ verdict: row.verdict, outcome: row.outcome }, { verdict: 'not_spam', outcome: 'kept' });
 });
 
+function privateForward(updateId, text, submitter = 42) {
+  return {
+    update_id: updateId,
+    message: {
+      ...message(120, submitter), chat: { id: submitter, type: 'private' }, text,
+      forward_origin: { type: 'hidden_user', date: 1, sender_user_name: 'Hidden sender' },
+    },
+  };
+}
+
+test('user: Given an unlisted private forward, When a reviewer confirms it, Then it is recorded without moderation', async () => {
+  await setBindings({ REVIEW_SECRET: reviewSecret });
+  const update = privateForward(810, 'An offer the filters missed');
+  telegram.send(update.message);
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(telegram.has(120, 42), true);
+  const { reviews } = await (await pending()).json();
+  assert.equal(reviews.length, 1);
+  assert.equal(reviews[0].payload.kind, 'dm_sample');
+  assert.equal(reviews[0].payload.submitter, 'unlisted');
+  assert.deepEqual(await (await resolve(810, 'spam')).json(), { result: 'review resolved; sample_recorded' });
+  // A resolved row has an empty payload, which the pending limits must tolerate.
+  assert.equal((await dispatch(privateForward(811, 'Another missed offer'))).status, 200);
+  assert.deepEqual((await (await pending()).json()).reviews.map(review => review.update_id), [811]);
+});
+
+test('user: Given a private forward existing rules intercept, When it arrives, Then the bot explains and deletes it', async () => {
+  await setBindings({ REVIEW_SECRET: reviewSecret });
+  const update = privateForward(812, '💰💰💰💰');
+  telegram.send(update.message);
+  assert.equal((await dispatch(update)).status, 200);
+  assert.equal(telegram.replies.length, 1);
+  assert.equal(telegram.replies[0].chat.id, 42);
+  assert.equal(telegram.replies[0].reply_to_message.message_id, 120);
+  assert.match(telegram.replies[0].text, /现有规则已能拦截/);
+  assert.equal(telegram.has(120, 42), false);
+  assert.equal((await (await pending()).json()).reviews.length, 0);
+});
+
 test('user: Given a listed reporter reports spam, When it is acted on, Then it is exposed as a sample', async () => {
   await setBindings({ REVIEW_SECRET: reviewSecret });
   assert.equal((await samples({ 'x-review-secret': 'wrong' })).status, 401);

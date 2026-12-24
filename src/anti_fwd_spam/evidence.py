@@ -566,6 +566,35 @@ class ReportStore:
             review.created_at + RETENTION_SECONDS,
         )
 
+    async def enqueue_unlisted_sample(
+        self, bot_id: int, review: PendingReview, *, per_submitter: int, total: int
+    ) -> bool:
+        """Queue an unlisted submitter's sample only while both pending limits have room."""
+        # One statement checks and inserts, so concurrent deliveries cannot exceed the limits.
+        # CASE fixes the evaluation order: json_extract fails on the empty payload of a resolved row.
+        return await self._exists(
+            "INSERT INTO pending_reviews (bot_id, update_id, chat_id, target_message_id, target_sender_id, "
+            "reporter_id, payload_json, created_at, expires_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? "
+            "WHERE (SELECT COUNT(*) < ? AND COALESCE(SUM(reporter_id = ?), 0) < ? FROM pending_reviews "
+            "WHERE bot_id = ? AND resolved_at IS NULL AND expires_at > ? "
+            "AND CASE WHEN resolved_at IS NULL THEN json_extract(payload_json, '$.submitter') END = 'unlisted') "
+            "ON CONFLICT(bot_id, update_id) DO NOTHING RETURNING bot_id",
+            bot_id,
+            review.update_id,
+            review.chat_id,
+            review.target_message_id,
+            review.target_sender_id,
+            review.reporter_id,
+            review.payload_json,
+            review.created_at,
+            review.created_at + RETENTION_SECONDS,
+            total,
+            review.reporter_id,
+            per_submitter,
+            bot_id,
+            review.created_at,
+        )
+
     async def update_review_payload(self, bot_id: int, update_id: int, payload_json: str) -> bool:
         """Replace one still-unresolved review's payload; a recorded verdict wins over a late enrichment."""
         return await self._exists(

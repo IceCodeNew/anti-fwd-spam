@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING
 from .actions import ADMIN_STATUSES, Actions, AppResponse, BanTarget, user_id
 from .constants import (
     ESTABLISHED_SPAM_THRESHOLD,
+    MAX_PENDING_SAMPLES_PER_SUBMITTER,
+    MAX_PENDING_UNLISTED_SAMPLES,
     MAX_SIGNATURE_CANDIDATES,
     MAX_TELEGRAM_ID,
     MODEL_CONTENT_FIELDS,
@@ -351,6 +353,7 @@ class Moderator:
             ReportingPlugin(
                 "dm_sample",
                 lambda update: update.chat_type == "private" and isinstance(update.message.get("forward_origin"), dict),
+                self.record_dm_sample,
                 self.record_dm_sample,
             ),
         )
@@ -713,23 +716,64 @@ class Moderator:
         return AppResponse(200, "report recorded")
 
     async def record_dm_sample(self, update: TelegramUpdate) -> AppResponse:
-        """Queue a listed reporter's privately forwarded message as a non-moderating review sample."""
+        """Answer a private forward that local rules cover, or queue it as a non-moderating review sample."""
         rebuilt = forwarded_sample_target(update.message)
-        if update.edited or update.update_id is None or rebuilt is None or self.config.review_secret is None:
+        if (
+            update.edited
+            or update.update_id is None
+            or rebuilt is None
+            or self.config.review_secret is None
+            or user_id(update.message) is None
+        ):
             return AppResponse(200, "ignored")
         target, sender_id = rebuilt
+        if await self._sample_covered(update, target):
+            return await self._close_covered_sample(update)
+        listed = self.reporting.authorized(update)
         target_info = BanTarget(update.chat_id, sender_id, update.message_id, update.message_id)
         payload = _review_payload(
             update, target_info, target, source_id=None, sticker=None, spam_threshold=SPAM_THRESHOLD, kind="dm_sample"
         )
-        queued = await self.store.enqueue_review(
-            self.actions.bot_id, _pending_review_row(update, target_info, payload, int(time.time()))
-        )
+        payload["submitter"] = "listed" if listed else "unlisted"
+        now = int(time.time())
+        row = _pending_review_row(update, target_info, payload, now)
+        if listed:
+            queued = await self.store.enqueue_review(self.actions.bot_id, row)
+        else:
+            queued = await self.store.enqueue_unlisted_sample(
+                self.actions.bot_id,
+                row,
+                per_submitter=MAX_PENDING_SAMPLES_PER_SUBMITTER,
+                total=MAX_PENDING_UNLISTED_SAMPLES,
+            )
         self.background = self._enrich_review(update.update_id, target_info, target, payload) if queued else None
-        if queued:
+        full = not queued and await self.store.review(self.actions.bot_id, update.update_id, now) is None
+        if queued or full:
             with contextlib.suppress(TelegramError):
-                await self._reply_text(update, "样本已记录\uff0c等待审查。")
-        return AppResponse(200, "sample recorded")
+                await self._reply_text(
+                    update,
+                    "待审样本已达上限\uff0c本条未记录\uff0c请稍后再转发。" if full else "样本已记录\uff0c等待审查。",
+                )
+        return AppResponse(200, "sample queue full" if full else "sample recorded")
+
+    async def _sample_covered(self, update: TelegramUpdate, target: dict[str, object]) -> bool:
+        """Check whether deployed content rules would match the forwarded message from a new member."""
+        if "sender_chat" in target:
+            # Live filtering never inspects a sending chat's title, so a title match is not coverage.
+            target = {key: value for key, value in target.items() if key != "from"}
+        if matches_bulk_ad(target):
+            return False
+        return await self._local_match(replace(update, message=target)) or await self.matches_sticker(target)
+
+    async def _close_covered_sample(self, update: TelegramUpdate) -> AppResponse:
+        """Explain first, so a failed reply never makes the submitter's message vanish silently."""
+        await self._reply_text(update, "现有规则已能拦截这条消息\uff0c无需再提交样本\uff0c已删除你转发的消息。")
+        outcome = await delete_message(self.fetcher, self.config.bot_token, update.chat_id, update.message_id)
+        if outcome is DeleteOutcome.RETRYABLE_FAILURE:
+            return AppResponse(503, "sample covered; cleanup pending retry")
+        if outcome is DeleteOutcome.PERMANENT_FAILURE:
+            return AppResponse(200, "sample covered; cleanup rejected")
+        return AppResponse(200, "sample covered")
 
     async def _enrich_review(
         self, update_id: int, target_info: BanTarget, target: dict[str, object], payload: dict[str, object]

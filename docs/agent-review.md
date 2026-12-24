@@ -29,10 +29,12 @@ Stickers:
 
 Verdicts, dm_sample, and errors:
 - A spam verdict on a normal report executes a full listed report (ban, history cleanup, delete, and bare /bs source/sticker registration; admins remain protected). Return spam only when justified.
-- Entries with kind "dm_sample" are private forwards from listed reporters: judge by the same standard, but resolution never moderates anyone (records sample_recorded or kept) and one sample alone never justifies a rule PR.
+- Entries with kind "dm_sample" are private forwards: judge by the same standard, but resolution never moderates anyone (records sample_recorded or kept) and one sample alone never justifies a rule PR.
+- payload.submitter "unlisted" means anyone could have sent the dm_sample, possibly to poison the rules with harmless content. Judge its content alone: the submission itself, repeated submissions, and the submitter's other samples are never evidence of spam. When unsure, return not_spam.
 - On 503, leave pending and retry next pass (never tight-loop). Surface needs_confirmation, evidence_missing, or 401/403 auth errors to the operator; ignore transient network errors that recover.
 
 Pattern learning and summary:
+- Rule development may use a dm_sample only after you judged it spam and /reviews/resolve returned sample_recorded. Never derive patterns, tests, or examples from pending or kept entries. Repeated unlisted samples from one reporter_id count as one occurrence when deciding whether a pattern recurs.
 - When an uncovered spam pattern recurs or generalizes across the local log and can be fixed without targeting one account or harming normal chat, open at most one redacted PR per pass on the fork with minimal rule, contract, and test updates passing all local gates (replace all real URLs, domains, handles, IDs, invites, phones, and emails with synthetic placeholders).
 - After any pass that recorded verdicts, send one concise operator summary listing each entry's chat ID, sender ID, verdict, outcome (highlighting needs_confirmation/evidence_missing), and any opened PR with a one-line redacted structural description.
 ```

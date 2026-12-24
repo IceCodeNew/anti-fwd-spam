@@ -60,6 +60,10 @@ MAX_PROFILE_HANDLES = 3
 # Each signature candidate costs up to two Bot API calls before the webhook answers.
 MAX_SIGNATURE_CANDIDATES = 4
 
+# Anyone can submit samples; these bounds keep room for group reports in one 50-entry review page.
+MAX_PENDING_SAMPLES_PER_SUBMITTER = 5
+MAX_PENDING_UNLISTED_SAMPLES = 25
+
 MAX_PROFILE_BIO_BYTES = 4096
 
 MAX_PROFILE_TEXT = 512

@@ -190,6 +190,19 @@ SPAM_PATTERNS = (
         r"\A\s*(?:保[\W_]{0,2}真[\W_]{0,2}正[\W_]{0,2}品|正[\W_]{0,2}品[\W_]{0,2}保[\W_]{0,2}真)"
         r"[\W_]{0,2}(?:可|支持)?[\W_]{0,2}线[\W_]{0,2}下[\W_]{0,2}验(?:[\W_]{0,2}货)?[\W_]{0,3}\Z"
     ),
+    # Counterfeit-money offers paired with vice, delivery, or group wording in
+    # one field; counterfeit-money talk alone does not match.
+    _pair_window(
+        r"假[钞币]",
+        r"嫖娼|玩妹|赌博|洗钱|交流群|快递|面交|过机|吃喝嫖赌|日常用",
+        24,
+    ),
+    # Whole-field paid-channel hook: a paid channel suddenly open, with no
+    # sentence context after it. The same claim with context does not match.
+    re.compile(
+        r"\A\s*[^\n]{0,8}?(?:花钱|付费)(?:进|加入|买)的[^\n。\uff01\uff1f]{0,12}?频道"
+        r"[^\n]{0,4}?现在(?:直接|免费|不用花钱)?(?:进|加入)(?:了|去)?[\uff1f?\uff01!…\s]*\Z"
+    ),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

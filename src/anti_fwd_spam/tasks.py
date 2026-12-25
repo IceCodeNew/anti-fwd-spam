@@ -383,7 +383,7 @@ class ModelTasks:
                 await self.finish(task, "done", max(now, int(time.time())))
                 return False, None
             state = payload["state"]
-            profile_match = await self._profile_match(payload, fetcher, token, can_act=can_act)
+            profile_match = await self._profile_match(payload, fetcher, token)
             # A history outage after inference must not force a second provider call.
             established = (profile_match is True or bool(models)) and await self._established_sender(
                 payload, task.chat_id
@@ -479,11 +479,9 @@ class ModelTasks:
         await self.store.resolve_review(self.bot_id, uid, verdict="spam", outcome="covered", now=int(time.time()))
         return False
 
-    async def _profile_match(
-        self, payload: dict[str, object], fetcher: Fetch, token: str, *, can_act: Callable[[], Awaitable[bool]]
-    ) -> bool | None:
+    async def _profile_match(self, payload: dict[str, object], fetcher: Fetch, token: str) -> bool | None:
         state = payload["state"]
-        if not isinstance(state, dict) or not await can_act():
+        if not isinstance(state, dict):
             return False
         target = payload.get("target")
         sender = target["from"] if isinstance(target, dict) else None

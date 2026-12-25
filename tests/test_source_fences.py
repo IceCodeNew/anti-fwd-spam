@@ -25,6 +25,10 @@ CONFIG = Config("123:token", "secret", frozenset({99}))
 MODELS = (ModelConfig("https://model.invalid/decisions", "test", "test-key"),)
 
 
+def is_fence(entry: str) -> bool:
+    return entry.startswith(("SELECT 1 FROM model_tasks", "SELECT update_id FROM reports"))
+
+
 class Statement:
     def __init__(self, database: Database, sql: str) -> None:
         self.database, self.sql = database, sql
@@ -36,7 +40,7 @@ class Statement:
 
     async def first(self) -> SimpleNamespace | None:
         # Hold the allow fence before D1 reads it, so that a concurrent edit commits first.
-        if self.database.pause_fence and self.sql.startswith("SELECT") and "command_source_id = ?" in self.sql:
+        if self.database.pause_fence and is_fence(self.sql):
             self.database.pause_fence = False
             self.database.started.set()
             await self.database.release.wait()
@@ -59,9 +63,11 @@ class Database:
         for path in sorted(migrations.glob("*.sql")):
             self.connection.executescript(path.read_text())
         self.pause_fence = False
+        self.log: list[str] = []
         self.started, self.release = asyncio.Event(), asyncio.Event()
 
     def prepare(self, sql: str) -> Statement:
+        self.log.append(sql)
         return Statement(self, sql)
 
     async def batch(self, statements: list[Statement]) -> None:
@@ -85,7 +91,8 @@ class Response(StreamingResponse):
 
 
 class Telegram:
-    def __init__(self) -> None:
+    def __init__(self, log: list[str]) -> None:
+        self.log = log
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.faults: set[str] = set()
         self.probability = 1
@@ -101,6 +108,7 @@ class Telegram:
         name = url.rsplit("/", 1)[1]
         parameters = json.loads(body)
         self.calls.append((name, parameters))
+        self.log.append(name)
         if name in self.faults:
             return Response({"ok": False, "error_code": 429}, 429)
         if name == "decisions":
@@ -170,7 +178,7 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         self.database = Database()
         self.addCleanup(self.database.connection.close)
         self.store = ReportStore(self.database)
-        self.telegram = Telegram()
+        self.telegram = Telegram(self.database.log)
         self.tasks = ModelTasks(self.store, BOT_ID)
         await self.store.remember_message(BOT_ID, -100, 80, 22, NOW)
 
@@ -326,6 +334,21 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
                 self.telegram.faults.clear()
                 await self.tasks.run(task, self.telegram, CONFIG.bot_token, MODELS, NOW)
                 self.assertEqual(81 not in self.telegram.messages, deleted)
+
+    async def test_fence_is_read_again_only_after_other_work(self) -> None:
+        """user: Given a message task, When it runs, Then no two consecutive D1 calls read the same fences."""
+        for name, probability, body, outcome in (
+            ("ordinary message", 0, message(), "decisions"),
+            ("spam message", 1, message(83), "deleteMessage"),
+        ):
+            with self.subTest(name):
+                self.telegram.probability = probability
+                self.database.log.clear()
+                await self.dispatch({"update_id": 10 + int(str(body["message_id"])), "message": body})
+                self.assertIn(outcome, self.database.log)
+                fences = [is_fence(entry) for entry in self.database.log]
+                self.assertIn(True, fences)
+                self.assertNotIn((True, True), list(zip(fences, fences[1:], strict=False)))
 
     async def test_edit_before_old_task_runs_prevents_deletion(self) -> None:
         """user: Given cancellation precedes stale task execution, When it runs, Then deletion is cancelled."""

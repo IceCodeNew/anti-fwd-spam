@@ -63,15 +63,15 @@ class Database:
     def prepare(self, sql: str) -> Statement:
         return Statement(self, sql)
 
-    async def batch(self, statements: list[Statement]) -> None:
+    async def batch(self, statements: list[Statement]) -> list[SimpleNamespace]:
         self.connection.execute("BEGIN")
         try:
-            for statement in statements:
-                await statement.run()
+            results = [await statement.all() for statement in statements]
             self.connection.execute("COMMIT")
         except BaseException:
             self.connection.execute("ROLLBACK")
             raise
+        return results
 
 
 class Response:

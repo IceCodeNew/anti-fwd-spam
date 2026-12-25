@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from .actions import Actions, user_id
 from .constants import ESTABLISHED_SPAM_THRESHOLD, MAX_PROFILE_TEXT, MODEL_TIMEOUT_SECONDS, SPAM_THRESHOLD
-from .evidence import MESSAGE_WINDOW_SECONDS, RETENTION_SECONDS, storage_errors
+from .evidence import MESSAGE_WINDOW_SECONDS, RETENTION_SECONDS, newer_allow_query, storage_errors
 from .model import (
     ModelRetryError,
     extract_profile_handles,
@@ -373,13 +373,9 @@ class ModelTasks:
         async def can_act() -> bool:
             identifier = None if sample or target is None else target["from"]["id"]
             update_id = payload.get("update_id")
-            return (
-                identifier is None
-                or (
-                    await self.store.newer_allow(self.bot_id, identifier, update_id if type(update_id) is int else None)
-                )
-                is None
-            ) and await self._owns(task, max(now, int(time.time())))
+            return await self._may_act(
+                task, identifier, update_id if type(update_id) is int else None, max(now, int(time.time()))
+            )
 
         sticker_prob: float | None = None
         if task.phase == "classify":
@@ -387,7 +383,7 @@ class ModelTasks:
                 await self.finish(task, "done", max(now, int(time.time())))
                 return False, None
             state = payload["state"]
-            profile_match = await self._profile_match(payload, fetcher, token, can_act=can_act)
+            profile_match = await self._profile_match(payload, fetcher, token)
             # A history outage after inference must not force a second provider call.
             established = (profile_match is True or bool(models)) and await self._established_sender(
                 payload, task.chat_id
@@ -483,11 +479,9 @@ class ModelTasks:
         await self.store.resolve_review(self.bot_id, uid, verdict="spam", outcome="covered", now=int(time.time()))
         return False
 
-    async def _profile_match(
-        self, payload: dict[str, object], fetcher: Fetch, token: str, *, can_act: Callable[[], Awaitable[bool]]
-    ) -> bool | None:
+    async def _profile_match(self, payload: dict[str, object], fetcher: Fetch, token: str) -> bool | None:
         state = payload["state"]
-        if not isinstance(state, dict) or not await can_act():
+        if not isinstance(state, dict):
             return False
         target = payload.get("target")
         sender = target["from"] if isinstance(target, dict) else None
@@ -513,24 +507,28 @@ class ModelTasks:
         identifier = user_id(target)
         return identifier is not None and await self.store.is_established(self.bot_id, chat_id, identifier)
 
-    async def _owns(self, task: Task, now: int) -> bool:
+    async def _may_act(self, task: Task, identifier: int | None, update_id: int | None, now: int) -> bool:
+        """Read both fences in one D1 round trip, because each external action waits for them."""
+        allow_sql, allow_params = newer_allow_query(self.bot_id, identifier, update_id)
         with storage_errors():
-            row = await (
-                self.database.prepare(
-                    "SELECT 1 FROM model_tasks WHERE bot_id = ? AND chat_id = ? AND message_id = ? AND subject_id = ? "
-                    "AND generation = ? AND phase = ? AND lease_until > ? AND stop_at > ? AND expires_at > ?"
-                )
-                .bind(
-                    self.bot_id,
-                    task.chat_id,
-                    task.message_id,
-                    task.subject_id,
-                    task.generation,
-                    task.phase,
-                    now,
-                    now,
-                    now,
-                )
-                .first()
+            allows, leases = await self.database.batch(
+                [
+                    self.database.prepare(allow_sql).bind(*allow_params),
+                    self.database.prepare(
+                        "SELECT 1 FROM model_tasks WHERE bot_id = ? AND chat_id = ? AND message_id = ? "
+                        "AND subject_id = ? AND generation = ? AND phase = ? "
+                        "AND lease_until > ? AND stop_at > ? AND expires_at > ?"
+                    ).bind(
+                        self.bot_id,
+                        task.chat_id,
+                        task.message_id,
+                        task.subject_id,
+                        task.generation,
+                        task.phase,
+                        now,
+                        now,
+                        now,
+                    ),
+                ]
             )
-        return row is not None
+            return not list(allows.results) and bool(list(leases.results))

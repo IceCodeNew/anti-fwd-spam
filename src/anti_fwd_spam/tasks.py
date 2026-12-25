@@ -11,7 +11,13 @@ from typing import TYPE_CHECKING
 
 from .actions import Actions, user_id
 from .constants import ESTABLISHED_SPAM_THRESHOLD, MAX_PROFILE_TEXT, MODEL_TIMEOUT_SECONDS, SPAM_THRESHOLD
-from .evidence import ALLOW_MARKERS, MESSAGE_WINDOW_SECONDS, RETENTION_SECONDS, storage_errors
+from .evidence import (
+    MESSAGE_WINDOW_SECONDS,
+    NEWER_ALLOW_SQL,
+    RETENTION_SECONDS,
+    newer_allow_params,
+    storage_errors,
+)
 from .model import (
     ModelRetryError,
     extract_profile_handles,
@@ -508,33 +514,28 @@ class ModelTasks:
         return identifier is not None and await self.store.is_established(self.bot_id, chat_id, identifier)
 
     async def _may_act(self, task: Task, identifier: int | None, update_id: int | None, now: int) -> bool:
-        """Check the task lease and the account's newest allow fence in one D1 round trip."""
+        """Read both fences in one D1 round trip, because each external action waits for them."""
         with storage_errors():
-            row = await (
-                self.database.prepare(
-                    "SELECT 1 FROM model_tasks WHERE bot_id = ? AND chat_id = ? AND message_id = ? AND subject_id = ? "
-                    "AND generation = ? AND phase = ? AND lease_until > ? AND stop_at > ? AND expires_at > ? "
-                    "AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM reports AS r WHERE r.bot_id = ? AND r.subject_id = 0 "
-                    "AND r.command_source_id = ? AND r.moderation_result IN (?, ?, ?, ?) "
-                    "AND (? IS NULL OR r.update_id > ?)))"
-                )
-                .bind(
-                    self.bot_id,
-                    task.chat_id,
-                    task.message_id,
-                    task.subject_id,
-                    task.generation,
-                    task.phase,
-                    now,
-                    now,
-                    now,
-                    identifier,
-                    self.bot_id,
-                    identifier,
-                    *ALLOW_MARKERS,
-                    update_id,
-                    update_id,
-                )
-                .first()
+            allows, leases = await self.database.batch(
+                [
+                    self.database.prepare(NEWER_ALLOW_SQL).bind(
+                        *newer_allow_params(self.bot_id, identifier, update_id)
+                    ),
+                    self.database.prepare(
+                        "SELECT 1 FROM model_tasks WHERE bot_id = ? AND chat_id = ? AND message_id = ? "
+                        "AND subject_id = ? AND generation = ? AND phase = ? "
+                        "AND lease_until > ? AND stop_at > ? AND expires_at > ?"
+                    ).bind(
+                        self.bot_id,
+                        task.chat_id,
+                        task.message_id,
+                        task.subject_id,
+                        task.generation,
+                        task.phase,
+                        now,
+                        now,
+                        now,
+                    ),
+                ]
             )
-        return row is not None
+            return not list(allows.results) and bool(list(leases.results))

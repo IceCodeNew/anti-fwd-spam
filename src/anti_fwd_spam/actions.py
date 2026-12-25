@@ -317,7 +317,6 @@ class Actions:
         reporter's message after successful moderation. Automatic matches store
         the triggering message and only delete this account's indexed history.
         Command handlers can own report removal after acknowledging multiple subjects.
-        A caller's can_act replaces the default fence, so it must reject this account after a newer allow.
         """
         if update.update_id is None:
             return AppResponse(400, "invalid moderation update")
@@ -334,8 +333,8 @@ class Actions:
         target = replace(target, local_only=target.local_only or saved.local_ban)
 
         async def may_ban() -> bool:
-            if can_act is not None:
-                return await can_act()
+            if can_act is not None and not await can_act():
+                return False
             if target.user_id is None:
                 return True
             chat_id = target.chat_id if target.local_only else None

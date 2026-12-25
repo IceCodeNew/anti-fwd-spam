@@ -23,23 +23,17 @@ mise exec -- uv run pywrangler login
 
 ## D1 database
 
-1. Create the D1 database:
+1. Create the D1 database in western Europe, because Telegram webhooks for this bot arrive in Amsterdam. The [location](https://developers.cloudflare.com/d1/configuration/data-location/) of an existing database cannot be changed:
 
    ```bash
-   mise exec -- uv run pywrangler d1 create anti-fwd-spam-reports
+   mise exec -- uv run pywrangler d1 create anti-fwd-spam-reports-weur --location=weur
    ```
 
 2. Copy the returned database ID into `d1_databases[].database_id` in [`wrangler.jsonc`](../wrangler.jsonc). Keep the `REPORTS` binding name and the scheduled trigger.
-3. Print the region of the D1 primary, and set `placement.region` in [`wrangler.jsonc`](../wrangler.jsonc) to a [cloud region](https://developers.cloudflare.com/workers/configuration/placement/#list-supported-regions) near it. The checked-in value fits a primary in `WNAM`:
+3. Apply all migrations before deploying Worker code:
 
    ```bash
-   mise exec -- uv run pywrangler d1 info anti-fwd-spam-reports
-   ```
-
-4. Apply all migrations before deploying Worker code:
-
-   ```bash
-   mise exec -- uv run pywrangler d1 migrations apply anti-fwd-spam-reports --remote
+   mise exec -- uv run pywrangler d1 migrations apply anti-fwd-spam-reports-weur --remote
    ```
 
 ## Worker secrets

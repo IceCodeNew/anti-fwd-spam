@@ -98,21 +98,15 @@ curl --silent --show-error --fail-with-body \
 | Model errors, refusals, or unexpected charges | Check Worker logs, provider quota, and paid failover keys ([setup](setup.md#failover-and-costs)); run [live model checks](decision-checks.md). |
 | Storage errors | Check the `REPORTS` D1 binding, applied migrations, and D1 limits. |
 
-## Latency and placement
+## Latency and database location
 
-Webhook latency is mostly D1 round trips, because moderation awaits each D1 call before the next one. `placement.region` in [`wrangler.jsonc`](../wrangler.jsonc) runs `fetch()` near the D1 primary. Scheduled runs ignore placement and start in any Cloudflare location.
+Moderation awaits each D1 and Telegram call before the next one, so round trips dominate webhook latency. Telegram webhooks arrive in Amsterdam, `fetch()` runs there, and the D1 primary is in `WEUR`. Leave `placement` unset: in production, Telegram calls took up to four times as long from Seattle as from Amsterdam.
 
-1. After each deployment that changes placement or the D1 database, check where `fetch()` runs. The unauthenticated `404` response does not touch D1 or Telegram:
+To find a location problem, open the Worker's **Observability** traces and check the spans under `POST /webhook`:
 
-   ```bash
-   curl --silent --output /dev/null --dump-header - "$WORKER_URL/" | grep -i '^cf-placement'
-   ```
-
-   `remote-<COLO>` names the location that ran the Worker. For a D1 primary in `WNAM`, expect a location in western North America. `local-<COLO>` or no header means that placement did not apply.
-
-2. In the Worker's **Observability** traces, compare the duration of `d1_first`, `d1_run`, and `d1_all` spans under `POST /webhook` with `cloudflare.d1.response.sql_duration_ms`. A large difference is network time between the Worker and the D1 primary.
-
-If you move the D1 primary to another region, change `placement.region` in the same pull request. To turn placement off, remove the `placement` block and deploy.
+1. `cloudflare.colo` is the location that ran the Worker. Expect one in western Europe.
+2. `cloudflare.d1.response.served_by_colo` is the location of the D1 primary. Expect one in western Europe.
+3. Compare the duration of the D1 spans with `cloudflare.d1.response.sql_duration_ms`. A large difference is network time between the Worker and the D1 primary.
 
 ## Privacy and data handling
 

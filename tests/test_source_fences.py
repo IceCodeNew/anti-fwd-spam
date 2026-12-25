@@ -330,7 +330,7 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row.moderation_result, ALLOW_REQUESTED)
 
     async def interrupt(
-        self, update: dict[str, object], position: int, event: Callable[[], Awaitable[None]], step: str
+        self, update: dict[str, object], position: int, event: Callable[[], Awaitable[object]], step: str
     ) -> bool | None:
         """Commit the event just before one D1 read, and report whether the step still follows.
 
@@ -360,7 +360,7 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         return {name for name, _ in self.telegram.calls[position:]}
 
     async def assert_each_interruption(
-        self, update: dict[str, object], event: Callable[[], Awaitable[None]], step: str, *, stops: bool
+        self, update: dict[str, object], event: Callable[[], Awaitable[object]], step: str, *, stops: bool
     ) -> None:
         for position in count(1):
             followed = await self.interrupt(update, position, event, step)
@@ -387,6 +387,7 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         for name, event in (
             ("older allow", lambda: self.unfinished_allow(9)),
             ("other account", lambda: self.unfinished_allow(11, account=33)),
+            ("newer bs", lambda: self.dispatch(source_command(named=True))),
         ):
             with self.subTest(name):
                 await self.assert_each_interruption(spam, event, "deleteMessage", stops=False)

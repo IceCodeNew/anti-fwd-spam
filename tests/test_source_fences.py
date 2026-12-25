@@ -336,10 +336,13 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(81 not in self.telegram.messages, deleted)
 
     async def test_fence_is_read_again_only_after_other_work(self) -> None:
-        """user: Given a message task, When it runs, Then no two consecutive D1 calls read the same fences."""
+        """user: Given any model task, When it runs, Then no two consecutive D1 calls read the same fences."""
+        joiner = {"id": 23, "is_bot": False, "first_name": "Joiner"}
+        join = {key: value for key, value in message(82).items() if key != "text"} | {"new_chat_members": [joiner]}
         for name, probability, body, outcome in (
             ("ordinary message", 0, message(), "decisions"),
             ("spam message", 1, message(83), "deleteMessage"),
+            ("spam joiner", 1, join, "banChatMember"),
         ):
             with self.subTest(name):
                 self.telegram.probability = probability

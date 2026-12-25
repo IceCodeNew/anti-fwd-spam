@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from .actions import Actions, user_id
 from .constants import ESTABLISHED_SPAM_THRESHOLD, MAX_PROFILE_TEXT, MODEL_TIMEOUT_SECONDS, SPAM_THRESHOLD
-from .evidence import MESSAGE_WINDOW_SECONDS, RETENTION_SECONDS, storage_errors
+from .evidence import ALLOW_MARKERS, MESSAGE_WINDOW_SECONDS, RETENTION_SECONDS, storage_errors
 from .model import (
     ModelRetryError,
     extract_profile_handles,
@@ -373,13 +373,9 @@ class ModelTasks:
         async def can_act() -> bool:
             identifier = None if sample or target is None else target["from"]["id"]
             update_id = payload.get("update_id")
-            return (
-                identifier is None
-                or (
-                    await self.store.newer_allow(self.bot_id, identifier, update_id if type(update_id) is int else None)
-                )
-                is None
-            ) and await self._owns(task, max(now, int(time.time())))
+            return await self._may_act(
+                task, identifier, update_id if type(update_id) is int else None, max(now, int(time.time()))
+            )
 
         sticker_prob: float | None = None
         if task.phase == "classify":
@@ -513,12 +509,16 @@ class ModelTasks:
         identifier = user_id(target)
         return identifier is not None and await self.store.is_established(self.bot_id, chat_id, identifier)
 
-    async def _owns(self, task: Task, now: int) -> bool:
+    async def _may_act(self, task: Task, identifier: int | None, update_id: int | None, now: int) -> bool:
+        """Check the task lease and the account's newest allow fence in one D1 round trip."""
         with storage_errors():
             row = await (
                 self.database.prepare(
                     "SELECT 1 FROM model_tasks WHERE bot_id = ? AND chat_id = ? AND message_id = ? AND subject_id = ? "
-                    "AND generation = ? AND phase = ? AND lease_until > ? AND stop_at > ? AND expires_at > ?"
+                    "AND generation = ? AND phase = ? AND lease_until > ? AND stop_at > ? AND expires_at > ? "
+                    "AND (? IS NULL OR NOT EXISTS (SELECT 1 FROM reports AS r WHERE r.bot_id = ? AND r.subject_id = 0 "
+                    "AND r.command_source_id = ? AND r.moderation_result IN (?, ?, ?, ?) "
+                    "AND (? IS NULL OR r.update_id > ?)))"
                 )
                 .bind(
                     self.bot_id,
@@ -530,6 +530,12 @@ class ModelTasks:
                     now,
                     now,
                     now,
+                    identifier,
+                    self.bot_id,
+                    identifier,
+                    *ALLOW_MARKERS,
+                    update_id,
+                    update_id,
                 )
                 .first()
             )

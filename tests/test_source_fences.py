@@ -35,13 +35,13 @@ class Statement:
         return self
 
     async def first(self) -> SimpleNamespace | None:
-        row = self.database.connection.execute(self.sql, self.parameters).fetchone()
-        result = SimpleNamespace(**dict(row)) if row is not None else None
-        if self.database.pause_allow and self.sql.startswith("SELECT update_id FROM reports"):
-            self.database.pause_allow = False
+        # Hold the allow fence before D1 reads it, so that a concurrent edit commits first.
+        if self.database.pause_fence and self.sql.startswith("SELECT") and "command_source_id = ?" in self.sql:
+            self.database.pause_fence = False
             self.database.started.set()
             await self.database.release.wait()
-        return result
+        row = self.database.connection.execute(self.sql, self.parameters).fetchone()
+        return SimpleNamespace(**dict(row)) if row is not None else None
 
     async def run(self) -> None:
         self.database.connection.execute(self.sql, self.parameters).fetchall()
@@ -58,7 +58,7 @@ class Database:
         migrations = Path(__file__).resolve().parents[1] / "migrations"
         for path in sorted(migrations.glob("*.sql")):
             self.connection.executescript(path.read_text())
-        self.pause_allow = False
+        self.pause_fence = False
         self.started, self.release = asyncio.Event(), asyncio.Event()
 
     def prepare(self, sql: str) -> Statement:
@@ -298,10 +298,10 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         assert row is not None
         self.assertEqual((row.phase, row.revision), ("done", 11))
 
-    async def test_edit_during_allow_read_cancels_deletion(self) -> None:
+    async def test_edit_before_fence_read_cancels_deletion(self) -> None:
         """user: Given deletion pauses in can_act, When a benign edit completes, Then no stale deletion occurs."""
         task = await self.deletion_task()
-        self.database.pause_allow = True
+        self.database.pause_fence = True
         running = asyncio.create_task(self.tasks.run(task, self.telegram, CONFIG.bot_token, MODELS, NOW))
         try:
             await asyncio.wait_for(self.database.started.wait(), 2)
@@ -312,6 +312,20 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await self.source_exists())
         self.assertIn(81, self.telegram.messages)
         await self.assert_no_escalation()
+
+    async def test_unfinished_allow_fences_only_older_deletions(self) -> None:
+        """user: Given an allow awaits retry, When a deletion runs, Then only a newer violation is deleted."""
+        for allow_id, deleted in ((11, False), (9, True)):
+            with self.subTest(allow_id=allow_id):
+                await self.database.prepare("DELETE FROM model_tasks").run()
+                await self.database.prepare("DELETE FROM reports").run()
+                self.telegram.messages.add(81)
+                task = await self.deletion_task()
+                self.telegram.faults.add("getChatMember")
+                self.assertEqual((await self.dispatch({**allow(), "update_id": allow_id})).status, 503)
+                self.telegram.faults.clear()
+                await self.tasks.run(task, self.telegram, CONFIG.bot_token, MODELS, NOW)
+                self.assertEqual(81 not in self.telegram.messages, deleted)
 
     async def test_edit_before_old_task_runs_prevents_deletion(self) -> None:
         """user: Given cancellation precedes stale task execution, When it runs, Then deletion is cancelled."""

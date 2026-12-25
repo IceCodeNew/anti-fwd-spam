@@ -4,7 +4,7 @@ import asyncio
 import json
 import sqlite3
 import unittest
-from itertools import pairwise
+from itertools import count
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -18,16 +18,14 @@ from anti_fwd_spam.tasks import ModelTasks, Task
 from tests.test_model import StreamingResponse
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from anti_fwd_spam.actions import AppResponse
 
 NOW = 1_800_000_000
 BOT_ID = 123
 CONFIG = Config("123:token", "secret", frozenset({99}))
 MODELS = (ModelConfig("https://model.invalid/decisions", "test", "test-key"),)
-
-
-def is_fence(entry: str) -> bool:
-    return entry.startswith(("SELECT 1 FROM model_tasks", "SELECT update_id FROM reports"))
 
 
 class Statement:
@@ -39,21 +37,21 @@ class Statement:
         self.parameters = parameters
         return self
 
+    def rows(self) -> list[SimpleNamespace]:
+        rows = self.database.connection.execute(self.sql, self.parameters).fetchall()
+        return [SimpleNamespace(**dict(row)) for row in rows]
+
     async def first(self) -> SimpleNamespace | None:
-        # Hold the allow fence before D1 reads it, so that a concurrent edit commits first.
-        if self.database.pause_fence and is_fence(self.sql):
-            self.database.pause_fence = False
-            self.database.started.set()
-            await self.database.release.wait()
-        row = self.database.connection.execute(self.sql, self.parameters).fetchone()
-        return SimpleNamespace(**dict(row)) if row is not None else None
+        await self.database.round_trip()
+        return next(iter(self.rows()), None)
 
     async def run(self) -> None:
-        self.database.connection.execute(self.sql, self.parameters).fetchall()
+        await self.database.round_trip(read=False)
+        self.rows()
 
     async def all(self) -> SimpleNamespace:
-        rows = self.database.connection.execute(self.sql, self.parameters).fetchall()
-        return SimpleNamespace(results=[SimpleNamespace(**dict(row)) for row in rows])
+        await self.database.round_trip()
+        return SimpleNamespace(results=self.rows())
 
 
 class Database:
@@ -63,23 +61,27 @@ class Database:
         migrations = Path(__file__).resolve().parents[1] / "migrations"
         for path in sorted(migrations.glob("*.sql")):
             self.connection.executescript(path.read_text())
-        self.pause_fence = False
-        self.log: list[str] = []
-        self.started, self.release = asyncio.Event(), asyncio.Event()
+        self.round_trips = 0
+        self.before_read: Callable[[], Awaitable[None]] | None = None
+
+    async def round_trip(self, *, read: bool = True) -> None:
+        self.round_trips += 1
+        if read and self.before_read is not None:
+            await self.before_read()
 
     def prepare(self, sql: str) -> Statement:
-        self.log.append(sql)
         return Statement(self, sql)
 
-    async def batch(self, statements: list[Statement]) -> None:
+    async def batch(self, statements: list[Statement]) -> list[SimpleNamespace]:
+        await self.round_trip()
         self.connection.execute("BEGIN")
         try:
-            for statement in statements:
-                await statement.run()
+            results = [SimpleNamespace(results=statement.rows()) for statement in statements]
             self.connection.execute("COMMIT")
         except BaseException:
             self.connection.execute("ROLLBACK")
             raise
+        return results
 
 
 class Response(StreamingResponse):
@@ -92,8 +94,7 @@ class Response(StreamingResponse):
 
 
 class Telegram:
-    def __init__(self, log: list[str]) -> None:
-        self.log = log
+    def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, object]]] = []
         self.faults: set[str] = set()
         self.probability = 1
@@ -109,7 +110,6 @@ class Telegram:
         name = url.rsplit("/", 1)[1]
         parameters = json.loads(body)
         self.calls.append((name, parameters))
-        self.log.append(name)
         if name in self.faults:
             return Response({"ok": False, "error_code": 429}, 429)
         if name == "decisions":
@@ -176,10 +176,13 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         self.clock = patch("time.time", return_value=NOW)
         self.clock.start()
         self.addCleanup(self.clock.stop)
+        await self.start()
+
+    async def start(self) -> None:
         self.database = Database()
         self.addCleanup(self.database.connection.close)
         self.store = ReportStore(self.database)
-        self.telegram = Telegram(self.database.log)
+        self.telegram = Telegram()
         self.tasks = ModelTasks(self.store, BOT_ID)
         await self.store.remember_message(BOT_ID, -100, 80, 22, NOW)
 
@@ -307,52 +310,90 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         assert row is not None
         self.assertEqual((row.phase, row.revision), ("done", 11))
 
-    async def test_edit_before_fence_read_cancels_deletion(self) -> None:
-        """user: Given deletion pauses in can_act, When a benign edit completes, Then no stale deletion occurs."""
-        task = await self.deletion_task()
-        self.database.pause_fence = True
-        running = asyncio.create_task(self.tasks.run(task, self.telegram, CONFIG.bot_token, MODELS, NOW))
-        try:
-            await asyncio.wait_for(self.database.started.wait(), 2)
-            await self.benign_edit()
-        finally:
-            self.database.release.set()
-            await running
-        self.assertFalse(await self.source_exists())
-        self.assertIn(81, self.telegram.messages)
-        await self.assert_no_escalation()
+    async def unfinished_allow(self, update_id: int) -> None:
+        """Leave the command waiting for a retry, so that only its stored fence can stop older work."""
+        self.telegram.faults.add("getChatMember")
+        await self.dispatch({**allow(), "update_id": update_id})
+        self.telegram.faults.clear()
+        row = await self.database.prepare("SELECT moderation_result FROM reports WHERE command_source_id = 22").first()
+        assert row is not None
+        self.assertEqual(row.moderation_result, ALLOW_REQUESTED)
 
-    async def test_unfinished_allow_fences_only_older_deletions(self) -> None:
-        """user: Given an allow awaits retry, When a deletion runs, Then only a newer violation is deleted."""
-        for allow_id, deleted in ((11, False), (9, True)):
-            with self.subTest(allow_id=allow_id):
-                await self.database.prepare("DELETE FROM model_tasks").run()
-                await self.database.prepare("DELETE FROM reports").run()
-                self.telegram.messages.add(81)
-                task = await self.deletion_task()
-                self.telegram.faults.add("getChatMember")
-                self.assertEqual((await self.dispatch({**allow(), "update_id": allow_id})).status, 503)
-                self.telegram.faults.clear()
-                await self.tasks.run(task, self.telegram, CONFIG.bot_token, MODELS, NOW)
-                self.assertEqual(81 not in self.telegram.messages, deleted)
+    async def interrupt(
+        self, update: dict[str, object], position: int, event: Callable[[], Awaitable[None]], harmed: Callable[[], bool]
+    ) -> bool:
+        """Deliver an update and commit the event just before the given D1 read; report whether it came before harm."""
+        await self.start()
+        reads, interrupted = 0, False
 
-    async def test_fence_is_read_again_only_after_other_work(self) -> None:
-        """user: Given any model task, When it runs, Then no two consecutive D1 calls read the same fences."""
-        joiner = {"id": 23, "is_bot": False, "first_name": "Joiner"}
-        join = {key: value for key, value in message(82).items() if key != "text"} | {"new_chat_members": [joiner]}
-        for name, probability, body, outcome in (
-            ("ordinary message", 0, message(), "decisions"),
-            ("spam message", 1, message(83), "deleteMessage"),
-            ("spam joiner", 1, join, "banChatMember"),
+        async def before_read() -> None:
+            nonlocal reads, interrupted
+            reads += 1
+            if reads == position:
+                self.database.before_read = None
+                interrupted = not harmed()
+                if interrupted:
+                    await event()
+                    self.telegram.probability = 1
+
+        self.database.before_read = before_read
+        await self.dispatch(update)
+        return interrupted
+
+    async def outcomes(
+        self, update: dict[str, object], event: Callable[[], Awaitable[None]], harmed: Callable[[], bool]
+    ) -> set[bool]:
+        """Collect the outcomes of the event at every D1 read that precedes the harm."""
+        outcomes: set[bool] = set()
+        for position in count(1):
+            if not await self.interrupt(update, position, event, harmed):
+                break
+            outcomes.add(harmed())
+        self.assertTrue(harmed(), "an uninterrupted delivery must cause the harm")
+        return outcomes
+
+    async def test_only_newer_events_stop_a_deletion(self) -> None:
+        """user: Given spam awaits deletion, When a newer edit or allow lands before any read, Then it stays."""
+        for name, event, deleted in (
+            ("newer edit", self.benign_edit, False),
+            ("newer allow", lambda: self.unfinished_allow(11), False),
+            ("older allow", lambda: self.unfinished_allow(9), True),
         ):
             with self.subTest(name):
+                outcomes = await self.outcomes(
+                    {"update_id": 10, "message": message()},
+                    event,
+                    lambda: (self.telegram.messages, self.telegram.status) != ({80, 81}, "member"),
+                )
+                self.assertEqual(outcomes, {deleted})
+
+    async def test_only_a_newer_allow_stops_a_join_ban(self) -> None:
+        """user: Given an advertising joiner, When a newer allow lands before any read, Then no ban follows."""
+        joiner = {"id": 22, "is_bot": False, "first_name": "Joiner"}
+        notice = {key: value for key, value in message().items() if key != "text"} | {"new_chat_members": [joiner]}
+        for allow_id, banned in ((11, False), (9, True)):
+            with self.subTest(allow_id=allow_id):
+                outcomes = await self.outcomes(
+                    {"update_id": 10, "message": notice},
+                    lambda allow_id=allow_id: self.unfinished_allow(allow_id),
+                    lambda: self.telegram.status == "kicked",
+                )
+                self.assertEqual(outcomes, {banned})
+
+    async def test_classification_stays_within_its_d1_budget(self) -> None:
+        """operator: Given each D1 call can cross an ocean, When a message is classified, Then round trips stay few."""
+        member = {**message(), "from": {"id": 22, "is_bot": False, "first_name": "Member"}}
+        for name, probability, last_call, budget in (
+            ("kept", 0, "decisions", 8),
+            ("deleted and muted", 1, "restrictChatMember", 16),
+        ):
+            with self.subTest(name):
+                await self.start()
                 self.telegram.probability = probability
-                self.database.log.clear()
-                await self.dispatch({"update_id": 10 + int(str(body["message_id"])), "message": body})
-                self.assertIn(outcome, self.database.log)
-                fences = [is_fence(entry) for entry in self.database.log]
-                self.assertTrue(any(fences))
-                self.assertFalse(any(first and second for first, second in pairwise(fences)))
+                self.database.round_trips = 0
+                await self.dispatch({"update_id": 10, "message": member})
+                self.assertEqual(self.telegram.calls[-1][0], last_call)
+                self.assertLessEqual(self.database.round_trips, budget)
 
     async def test_edit_before_old_task_runs_prevents_deletion(self) -> None:
         """user: Given cancellation precedes stale task execution, When it runs, Then deletion is cancelled."""

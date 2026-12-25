@@ -4,6 +4,7 @@ import asyncio
 import json
 import sqlite3
 import unittest
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -350,8 +351,8 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
                 await self.dispatch({"update_id": 10 + int(str(body["message_id"])), "message": body})
                 self.assertIn(outcome, self.database.log)
                 fences = [is_fence(entry) for entry in self.database.log]
-                self.assertIn(True, fences)
-                self.assertNotIn((True, True), list(zip(fences, fences[1:], strict=False)))
+                self.assertTrue(any(fences))
+                self.assertFalse(any(first and second for first, second in pairwise(fences)))
 
     async def test_edit_before_old_task_runs_prevents_deletion(self) -> None:
         """user: Given cancellation precedes stale task execution, When it runs, Then deletion is cancelled."""

@@ -26,6 +26,9 @@ NOW = 1_800_000_000
 BOT_ID = 123
 CONFIG = Config("123:token", "secret", frozenset({99}))
 MODELS = (ModelConfig("https://model.invalid/decisions", "test", "test-key"),)
+REPORTER = {"id": 99, "is_bot": False, "first_name": "Reporter"}
+ALLOW_ENTITIES = [{"type": "bot_command", "offset": 0, "length": 6}]
+PUNISHMENTS = frozenset({"deleteMessage", "deleteMessages", "restrictChatMember", "banChatMember"})
 
 
 class Statement:
@@ -65,6 +68,7 @@ class Database:
         self.before_read: Callable[[], Awaitable[None]] | None = None
 
     async def round_trip(self, *, read: bool = True) -> None:
+        # Moderation writes its progress between a fence and the action, so an event at that write goes unseen.
         self.round_trips += 1
         if read and self.before_read is not None:
             await self.before_read()
@@ -145,9 +149,9 @@ def allow() -> dict[str, object]:
         "update_id": 10,
         "message": {
             **message(90),
-            "from": {"id": 99, "is_bot": False, "first_name": "Reporter"},
+            "from": REPORTER,
             "text": "/allow 22",
-            "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            "entities": ALLOW_ENTITIES,
         },
     }
 
@@ -310,75 +314,92 @@ class SourceFenceTests(unittest.IsolatedAsyncioTestCase):
         assert row is not None
         self.assertEqual((row.phase, row.revision), ("done", 11))
 
-    async def unfinished_allow(self, update_id: int) -> None:
+    async def unfinished_allow(self, update_id: int, account: int = 22) -> None:
         """Leave the command waiting for a retry, so that only its stored fence can stop older work."""
+        command = {**allow(), "update_id": update_id}
+        command["message"] = {**message(90), "from": REPORTER, "text": f"/allow {account}", "entities": ALLOW_ENTITIES}
         self.telegram.faults.add("getChatMember")
-        await self.dispatch({**allow(), "update_id": update_id})
+        await self.dispatch(command)
         self.telegram.faults.clear()
-        row = await self.database.prepare("SELECT moderation_result FROM reports WHERE command_source_id = 22").first()
+        row = (
+            await self.database.prepare("SELECT moderation_result FROM reports WHERE command_source_id = ?")
+            .bind(account)
+            .first()
+        )
         assert row is not None
         self.assertEqual(row.moderation_result, ALLOW_REQUESTED)
 
     async def interrupt(
-        self, update: dict[str, object], position: int, event: Callable[[], Awaitable[None]], harmed: Callable[[], bool]
-    ) -> bool:
-        """Deliver an update and commit the event just before the given D1 read; report whether it came before harm."""
+        self, update: dict[str, object], position: int, event: Callable[[], Awaitable[None]], step: str
+    ) -> bool | None:
+        """Commit the event just before one D1 read, and report whether the step still follows.
+
+        None means that the step came before that read, so the event could not stop it.
+        """
         await self.start()
-        reads, interrupted = 0, False
+        reads, calls_before = 0, None
 
         async def before_read() -> None:
-            nonlocal reads, interrupted
+            nonlocal reads, calls_before
             reads += 1
             if reads == position:
                 self.database.before_read = None
-                interrupted = not harmed()
-                if interrupted:
+                if step not in self.calls_since(0):
                     await event()
                     self.telegram.probability = 1
+                    calls_before = len(self.telegram.calls)
 
         self.database.before_read = before_read
         await self.dispatch(update)
-        return interrupted
+        if calls_before is None:
+            self.assertIn(step, self.calls_since(0), "an uninterrupted delivery must reach the step")
+            return None
+        return not self.calls_since(calls_before).isdisjoint({step, *PUNISHMENTS})
 
-    async def outcomes(
-        self, update: dict[str, object], event: Callable[[], Awaitable[None]], harmed: Callable[[], bool]
-    ) -> set[bool]:
-        """Collect the outcomes of the event at every D1 read that precedes the harm."""
-        outcomes: set[bool] = set()
+    def calls_since(self, position: int) -> set[str]:
+        return {name for name, _ in self.telegram.calls[position:]}
+
+    async def assert_each_interruption(
+        self, update: dict[str, object], event: Callable[[], Awaitable[None]], step: str, *, stops: bool
+    ) -> None:
         for position in count(1):
-            if not await self.interrupt(update, position, event, harmed):
-                break
-            outcomes.add(harmed())
-        self.assertTrue(harmed(), "an uninterrupted delivery must cause the harm")
-        return outcomes
+            followed = await self.interrupt(update, position, event, step)
+            if followed is None:
+                self.assertGreater(position, 1)
+                return
+            self.assertEqual(followed, not stops, f"{step} after an event before D1 read {position}")
 
-    async def test_only_newer_events_stop_a_deletion(self) -> None:
-        """user: Given spam awaits deletion, When a newer edit or allow lands before any read, Then it stays."""
-        for name, event, deleted in (
-            ("newer edit", self.benign_edit, False),
-            ("newer allow", lambda: self.unfinished_allow(11), False),
-            ("older allow", lambda: self.unfinished_allow(9), True),
+    async def test_only_a_newer_event_for_the_account_stops_a_message_task(self) -> None:
+        """user: Given spam in progress, When an edit or allow lands before any read, Then only a newer one stops it."""
+        spam: dict[str, object] = {"update_id": 10, "message": message()}
+        await self.assert_each_interruption(spam, self.benign_edit, "deleteMessage", stops=True)
+        for step in ("getChat", "decisions", "deleteMessage"):
+            with self.subTest(step):
+                await self.assert_each_interruption(spam, lambda: self.unfinished_allow(11), step, stops=True)
+        member = {**message(), "from": {"id": 22, "is_bot": False, "first_name": "Member"}}
+        with self.subTest("mute"):
+            await self.assert_each_interruption(
+                {"update_id": 10, "message": member},
+                lambda: self.unfinished_allow(11),
+                "restrictChatMember",
+                stops=True,
+            )
+        for name, event in (
+            ("older allow", lambda: self.unfinished_allow(9)),
+            ("other account", lambda: self.unfinished_allow(11, account=33)),
         ):
             with self.subTest(name):
-                outcomes = await self.outcomes(
-                    {"update_id": 10, "message": message()},
-                    event,
-                    lambda: (self.telegram.messages, self.telegram.status) != ({80, 81}, "member"),
-                )
-                self.assertEqual(outcomes, {deleted})
+                await self.assert_each_interruption(spam, event, "deleteMessage", stops=False)
 
-    async def test_only_a_newer_allow_stops_a_join_ban(self) -> None:
-        """user: Given an advertising joiner, When a newer allow lands before any read, Then no ban follows."""
+    async def test_only_a_newer_allow_stops_a_join_task(self) -> None:
+        """user: Given an advertising joiner, When an allow lands before any read, Then only a newer one stops a ban."""
         joiner = {"id": 22, "is_bot": False, "first_name": "Joiner"}
         notice = {key: value for key, value in message().items() if key != "text"} | {"new_chat_members": [joiner]}
-        for allow_id, banned in ((11, False), (9, True)):
-            with self.subTest(allow_id=allow_id):
-                outcomes = await self.outcomes(
-                    {"update_id": 10, "message": notice},
-                    lambda allow_id=allow_id: self.unfinished_allow(allow_id),
-                    lambda: self.telegram.status == "kicked",
-                )
-                self.assertEqual(outcomes, {banned})
+        join: dict[str, object] = {"update_id": 10, "message": notice}
+        for step in ("decisions", "banChatMember"):
+            with self.subTest(step):
+                await self.assert_each_interruption(join, lambda: self.unfinished_allow(11), step, stops=True)
+        await self.assert_each_interruption(join, lambda: self.unfinished_allow(9), "banChatMember", stops=False)
 
     async def test_classification_stays_within_its_d1_budget(self) -> None:
         """operator: Given each D1 call can cross an ocean, When a message is classified, Then round trips stay few."""

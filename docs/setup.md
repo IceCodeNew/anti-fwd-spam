@@ -30,7 +30,13 @@ mise exec -- uv run pywrangler login
    ```
 
 2. Copy the returned database ID into `d1_databases[].database_id` in [`wrangler.jsonc`](../wrangler.jsonc). Keep the `REPORTS` binding name and the scheduled trigger.
-3. Apply all migrations before deploying Worker code:
+3. Print the region of the D1 primary, and set `placement.region` in [`wrangler.jsonc`](../wrangler.jsonc) to a [cloud region](https://developers.cloudflare.com/workers/configuration/placement/#list-supported-regions) near it. The checked-in value fits a primary in `WNAM`:
+
+   ```bash
+   mise exec -- uv run pywrangler d1 info anti-fwd-spam-reports
+   ```
+
+4. Apply all migrations before deploying Worker code:
 
    ```bash
    mise exec -- uv run pywrangler d1 migrations apply anti-fwd-spam-reports --remote

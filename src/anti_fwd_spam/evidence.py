@@ -22,24 +22,24 @@ ACCESS_RECOVERING = "access recovering"
 UNBANNED = "unbanned"
 ALLOWED = "allowed"
 ALLOW_MARKERS = (ALLOW_REQUESTED, ACCESS_RECOVERING, UNBANNED, ALLOWED)
-NEWER_ALLOW_SQL = (
-    "SELECT update_id FROM reports WHERE bot_id = ? AND subject_id = 0 "
-    "AND command_source_id = ? AND moderation_result IN (?, ?, ?, ?) "
-    "AND (? IS NULL OR update_id > ?) "
-    "AND (? IS NULL OR json_extract(raw_update, '$.message.chat.id') = ?) "
-    "ORDER BY update_id DESC LIMIT 1"
-)
 
 
 class EvidenceError(Exception):
     """Evidence was not durably saved; moderation must not proceed."""
 
 
-def newer_allow_params(
+def newer_allow_query(
     bot_id: int, identifier: int | None, event_update_id: int | None, *, chat_id: int | None = None
-) -> tuple[object, ...]:
-    """Bind NEWER_ALLOW_SQL; a missing account matches no allow."""
-    return (bot_id, identifier, *ALLOW_MARKERS, event_update_id, event_update_id, chat_id, chat_id)
+) -> tuple[str, tuple[object, ...]]:
+    """Let a caller batch this fence with its own reads; a missing account matches no allow."""
+    sql = (
+        "SELECT update_id FROM reports WHERE bot_id = ? AND subject_id = 0 "
+        "AND command_source_id = ? AND moderation_result IN (?, ?, ?, ?) "
+        "AND (? IS NULL OR update_id > ?) "
+        "AND (? IS NULL OR json_extract(raw_update, '$.message.chat.id') = ?) "
+        "ORDER BY update_id DESC LIMIT 1"
+    )
+    return sql, (bot_id, identifier, *ALLOW_MARKERS, event_update_id, event_update_id, chat_id, chat_id)
 
 
 @contextmanager
@@ -200,9 +200,8 @@ class ReportStore:
         self, bot_id: int, identifier: int, event_update_id: int | None, *, chat_id: int | None = None
     ) -> int | None:
         """Read the newest retained command fence for an older or legacy event."""
-        return await self._first_int(
-            NEWER_ALLOW_SQL, "update_id", *newer_allow_params(bot_id, identifier, event_update_id, chat_id=chat_id)
-        )
+        sql, params = newer_allow_query(bot_id, identifier, event_update_id, chat_id=chat_id)
+        return await self._first_int(sql, "update_id", *params)
 
     async def later_confirmed_ban(self, bot_id: int, identifier: int, chat_id: int, update_id: int) -> bool:
         """Preserve later confirmed bans when compensating an older in-flight request."""

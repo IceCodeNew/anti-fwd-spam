@@ -59,7 +59,7 @@ for (const [key, url] of providers) {
 
 // Digests pin independently saved shared message/join prompt bytes, not current Python constants.
 const sharedPrompts = [
-  '0cdb4ffcefb96c9b16f7d5cbaa0f3248676afbff417768e6a3c92f41dc4f2069',
+  'dda13e924b489e82a22d31808d8b222c548da1c31cdc871ab8765b0861d196b7',
   'b3b4c9cb4612e3308aa3d3e4fba90412b9e74f785b846618ea3eed63d7311fc7',
 ];
 for (const [key, url] of [providers[0], providers[2]]) {

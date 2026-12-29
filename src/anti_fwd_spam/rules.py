@@ -69,7 +69,7 @@ DISABLED_GROUP_NOTICE_RE = re.compile(
 _BOT_HANDLE = r"@[A-Za-z0-9_]{2,29}(?i:bot)"
 # Whole-message @bot-only and numeric /start triggers stay out of profile/contact checks.
 BOT_MENTION_ONLY_RE = re.compile(rf"\A\s*{_BOT_HANDLE}(?:\s+{_BOT_HANDLE})*\s*\Z")
-CAMPAIGN_MARKER_RE = re.compile(r"@[A-Za-z0-9_]{5,32}\s+campaign_[0-9]+")
+CAMPAIGN_MARKER_RE = re.compile(r"(?i)@[A-Za-z0-9_]{5,32}\s+campaign_[0-9]+")
 START_PAYLOAD_RE = re.compile(rf"\A\s*/start\s+\d+(?:\s+{_BOT_HANDLE}){{2,}}\s*\Z")
 BULK_AD_OFFER_RE = re.compile(r"\A承接广\*告\*戴\*發\uff0c十万精准各行业裙\s+包效果 包效果 @[A-Za-z0-9_]{5,32}\s*\Z")
 
@@ -174,7 +174,11 @@ SPAM_PATTERNS = (
     re.compile(
         r"拍(?![了过])[^\n。\uff01\uff1f]{0,4}?(?:收款码|商家码|店铺|门头|私家车|豪车)[^\n。\uff01\uff1f]{0,6}?"
         r"(?:\d+(?:\s*[-~至到]\s*\d+)?|[一二三四五六七八九壹贰叁肆伍陆柒捌玖][十百千拾佰仟]"
-        r"[一二三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟]*)\s*[元块]?\s*/?\s*一?[单张](?![照片图])"
+        r"[一二三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟]*)\s*[元块]?\s*/?\s*一?[单张](?:照片)?(?![图])"
+    ),
+    re.compile(
+        r"拍(?![了过])[^\n。\uff01\uff1f]{0,4}?(?:收款码|商家码)[^\n。\uff01\uff1f]{0,8}?"
+        r"(?:转你|给你|付你)\s*\d+\s*[元块]?"
     ),
     # Resource-search lures.
     re.compile(_resource_phrase("限", "[时時]", "免", "[费費]", "看", "禁", "[忌禁]", "[资資]", "源")),
@@ -206,6 +210,20 @@ SPAM_PATTERNS = (
         r"(?s)\A(?=.*[一壹1]\W{0,2}[单丹].{0,8}?(?:捞|赚|挣)\W{0,2}[0-9oO]{2,})"
         r"(?=.*[主烛]\W{0,2}[页业]\W{0,2}[详祥]\W{0,2}[情晴])"
     ),
+    # Whole-field lure/income fragments whose sentence uses stay ordinary.
+    re.compile(
+        r"\A[\W_]*(?:烛\W{0,2}[页业]\W{0,2}[详祥]\W{0,2}[情晴]"
+        r"|主\W{0,2}业\W{0,2}[详祥]\W{0,2}[情晴]"
+        r"|主\W{0,2}页\W{0,2}(?:祥\W{0,2}[情晴]|详\W{0,2}晴)"
+        r"|(?:详情)?看简介|楼凤|定位找人|全家户籍|司法冻结咨询"
+        r"|手\W{0,2}速\W{0,2}快\W{0,2}来搞|接\s*(?:(?i:ddos|cc|access)\s*)?攻击"
+        r"|(?:(?i:ddos|cc)\s*)?[打日][死穿]目标)[\W_]*\Z"
+    ),
+    re.compile(
+        r"\A[\W_]*(?:日\W{0,2}[赚收撸入]\W{0,2}"
+        r"(?:上\s*[万千wWkK]|[0-9oO]+[wWkK千百]?|[一二三四五六七八九十百千万]+)"
+        r"|[一壹1]\W{0,2}[单丹]\W{0,2}捞\W{0,2}[0-9oO]{2,})[\W_]*\Z"
+    ),
     # Exact phrase.
-    re.compile(r"\A只吸引对的人\Z"),
+    re.compile(r"\A[\W_]*只吸引对的人[\W_]*\Z"),
 )

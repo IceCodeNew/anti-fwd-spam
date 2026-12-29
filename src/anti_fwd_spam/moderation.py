@@ -30,6 +30,7 @@ from .model import (
     sticker_file_id,
     sticker_image,
 )
+from .moo import MOO_COMMANDS, claim_moo, moo_reply
 from .policy import (
     forwarded_sample_target,
     matches_bulk_ad,
@@ -433,9 +434,26 @@ class Moderator:
         if response is not None:
             return response
         try:
-            return await self.check_content(update)
+            response = await self.check_content(update)
         except EvidenceError:
             return AppResponse(503, MODEL_TASK_STORAGE_FAILURE)
+        if self.background is not None:
+            # Only a first delivery that passed local filtering starts background classification.
+            await self._moo(update)
+        return response
+
+    async def _moo(self, update: TelegramUpdate) -> None:
+        """Answer a bare /moo without changing the moderation outcome."""
+        if (
+            update.edited
+            or update.sent_at is None
+            or _is_bot_sender(update.message)
+            or not any(command_argument(update.message, self.bot_username, command) == "" for command in MOO_COMMANDS)
+            or not claim_moo(update.chat_id, int(time.time()))
+        ):
+            return
+        with contextlib.suppress(TelegramError):
+            await self._reply_text(update, moo_reply(update.sent_at))
 
     async def moderate_sources(
         self, update: TelegramUpdate, sources: tuple[int, ...], account_response: AppResponse | None

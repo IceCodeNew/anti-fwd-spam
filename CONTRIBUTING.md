@@ -37,6 +37,7 @@ Live model checks call external providers and run separately; see [docs/decision
 | [`src/anti_fwd_spam/sources.py`](src/anti_fwd_spam/sources.py) | Command and sticker-link parsing and account resolution. |
 | [`src/anti_fwd_spam/reporting.py`](src/anti_fwd_spam/reporting.py) | Reporting authorization and plugin dispatch. |
 | [`src/anti_fwd_spam/moderation.py`](src/anti_fwd_spam/moderation.py) | Routing and action selection. |
+| [`src/anti_fwd_spam/moo.py`](src/anti_fwd_spam/moo.py) | `/moo` easter egg lines and cooldown. |
 | [`src/anti_fwd_spam/tasks.py`](src/anti_fwd_spam/tasks.py) | Durable classification, enrichment, and deletion retries. |
 | [`src/anti_fwd_spam/actions.py`](src/anti_fwd_spam/actions.py) | Telegram moderation outcomes. |
 | [`src/entry.py`](src/entry.py) | Worker HTTP entrypoint, review endpoints, and scheduled trigger. |

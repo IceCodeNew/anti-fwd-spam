@@ -179,6 +179,10 @@ class SpamPatternTests(unittest.TestCase):
             "卖家说保真正品可线下验\uff0c是不是骗局\uff1f",
             "正品保真吗\uff1f能线下验吗",
             "假钞识别方法",
+            "假币案件在交流群里别讨论",
+            "外围设备上门维修",
+            "楼凤",
+            "只吸引对的人才会留下",
             "花钱进的频道现在免费进了\uff0c官方公告在置顶",
             "司法冻结咨询",
             "司法冻结的异议申请一般要准备哪些材料\uff1f",
@@ -211,6 +215,15 @@ class SpamPatternTests(unittest.TestCase):
         self.assertFalse(matches_spam_text(DISTRIBUTION_CAMPAIGN))
         self.assertFalse(matches_spam_pattern({"text": "请举报", "reply_to_message": {"text": DDOS_CAMPAIGN}}))
         self.assertFalse(matches_spam_pattern({"text": "请举报", "reply_to_message": {"text": "源头直出飞机号"}}))
+
+    def test_user_field_provenance_of_context_dependent_phrases(self) -> None:
+        """Bio-sourced commercial wording matches as profile text, not from a benign body."""
+        bio = "手机代理全国招募中\uff0c欢迎联系 https://t.me/+exampleinvite"
+        self.assertTrue(matches_spam_text(bio))
+        self.assertFalse(matches_spam_pattern({"text": "先问拿货价\uff0c再决定店里备几台"}))
+        nickname = {"from": {"first_name": "壹丹 捞350 烛业祥情"}, "text": "👆"}
+        self.assertTrue(matches_spam_pattern(nickname))
+        self.assertFalse(matches_spam_pattern({"text": "👆"}))
 
     def test_user_matches_disabled_group_replacement_notice(self) -> None:
         """user: Given a disabled-group replacement notice, When matched, Then local filtering flags it."""

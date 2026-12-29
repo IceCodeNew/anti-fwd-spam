@@ -61,8 +61,8 @@ class Fetch(Protocol):
         ...
 
 
-async def read_bounded_stream(response: TelegramResponse, maximum: int) -> bytes:
-    """Read a successful Workers response stream, cancelling before copying an oversized chunk."""
+async def read_bounded_stream(response: TelegramResponse, maximum: int, *, allow_error_status: bool = False) -> bytes:
+    """Read a Workers response stream, cancelling before copying an oversized chunk."""
     stream = getattr(response, "body", None)
     if stream is None:
         return b""
@@ -70,7 +70,7 @@ async def read_bounded_stream(response: TelegramResponse, maximum: int) -> bytes
     data = bytearray()
     done = False
     try:
-        if response.status != HTTPStatus.OK:
+        if response.status != HTTPStatus.OK and not allow_error_status:
             return b""
         while True:
             result = await reader.read()
@@ -88,7 +88,7 @@ async def read_bounded_stream(response: TelegramResponse, maximum: int) -> bytes
             reader.releaseLock()
 
 
-async def read_bounded_response(response: TelegramResponse, maximum: int) -> bytes:
+async def read_bounded_response(response: TelegramResponse, maximum: int, *, allow_error_status: bool = False) -> bytes:
     """Read a response within a size limit, rejecting an oversized declared length first."""
     headers = getattr(response, "headers", None)
     length = headers.get("content-length") if headers is not None else None
@@ -98,7 +98,7 @@ async def read_bounded_response(response: TelegramResponse, maximum: int) -> byt
                 return b""
         except ValueError:
             pass
-    return await read_bounded_stream(response, maximum)
+    return await read_bounded_stream(response, maximum, allow_error_status=allow_error_status)
 
 
 class TelegramError(Exception):

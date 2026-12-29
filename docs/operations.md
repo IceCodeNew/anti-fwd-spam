@@ -95,7 +95,7 @@ curl --silent --show-error --fail-with-body \
 | `ban confirmation failed` or `mute retry skipped` | Inspect Telegram membership and permissions manually before retrying. |
 | History cleanup is incomplete | The index covers only messages within `MESSAGE_WINDOW_SECONDS` ([`src/anti_fwd_spam/evidence.py`](../src/anti_fwd_spam/evidence.py)). |
 | Model does not run or routes unexpectedly | Check configured keys against `MODEL_PROVIDERS` ([setup](setup.md#optional-model-provider)). |
-| Model errors, refusals, or unexpected charges | Check Worker logs, provider quota, and paid failover keys ([setup](setup.md#failover-and-costs)); run [live model checks](decision-checks.md). |
+| Model errors, refusals, or unexpected charges | Check Worker logs, provider quota, and paid failover keys ([setup](setup.md#failover-and-costs)); run [live model checks](decision-checks.md). A provider failure logs a `Model request failed` warning with the provider host, HTTP status, and error code; an unusable answer logs `Model response rejected`. |
 | Storage errors | Check the `REPORTS` D1 binding, applied migrations, and D1 limits. |
 
 ## Latency and database location

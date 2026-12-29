@@ -338,6 +338,102 @@ class NativeDecisionTests(unittest.IsolatedAsyncioTestCase):
 
                 self.assertIsNone(await spam_probability(fetcher, config, {}))
 
+    async def test_operator_logs_model_failures_without_leaking_credentials(self) -> None:
+        """operator: Given provider failures, When a request fails, Then one warning names the provider and status."""
+        config = ModelConfig("https://api.experientiallabs.ai/v1/decisions", "gpt-6-luna-decisions", "secret-key")
+        cases = (
+            (
+                "permanent",
+                403,
+                {"type": "permission_error", "code": "model_account_region_not_supported"},
+                " (permanent: model_account_region_not_supported)",
+            ),
+            ("retryable", 503, {"error": {"code": "model_overloaded"}}, " (retryable: model_overloaded)"),
+            ("retryable", 429, {"error": "free_limit_reached"}, " (retryable)"),
+            ("permanent", 400, {"error": {"message": "bad request"}}, " (permanent)"),
+        )
+        for kind, status, payload, detail in cases:
+            with self.subTest(kind=kind, status=status), self.assertLogs("anti_fwd_spam.model", "WARNING") as logs:
+
+                async def read_body(payload=payload) -> bytes:
+                    return json.dumps(payload).encode()
+
+                async def fetcher(
+                    url, *, method, headers, body: str | None = None, status=status, **_: object
+                ) -> StreamingResponse:
+                    response = StreamingResponse(read_body, asyncio.Event())
+                    response.status = status
+                    return response
+
+                with self.assertRaises(ModelRetryError) as raised:
+                    await spam_probability(fetcher, config, {})
+                self.assertEqual(raised.exception.retryable, kind == "retryable")
+                expected = (
+                    f"WARNING:anti_fwd_spam.model:Model request failed: api.experientiallabs.ai "
+                    f"returned HTTP {status}{detail}"
+                )
+                self.assertEqual(logs.output, [expected])
+                self.assertNotIn("secret-key", " ".join(logs.output))
+
+    async def test_operator_does_not_log_untrusted_error_text(self) -> None:
+        """operator: Given an oversized or non-JSON error body, When a request fails, Then only the status is logged."""
+        config = ModelConfig("https://api.experientiallabs.ai/v1/decisions", "gpt-6-luna-decisions", "secret-key")
+        bodies = (b"not json", json.dumps({"error": {"code": "x" * 65}}).encode(), json.dumps({"code": 7}).encode())
+        for raw in bodies:
+            with self.subTest(raw=raw[:20]), self.assertLogs("anti_fwd_spam.model", "WARNING") as logs:
+
+                async def read_body(raw=raw) -> bytes:
+                    return raw
+
+                async def fetcher(
+                    url, *, method, headers, body: str | None = None, raw=raw, **_: object
+                ) -> StreamingResponse:
+                    response = StreamingResponse(read_body, asyncio.Event())
+                    response.status = 403
+                    return response
+
+                with self.assertRaises(ModelRetryError):
+                    await spam_probability(fetcher, config, {})
+                expected = (
+                    "WARNING:anti_fwd_spam.model:Model request failed: api.experientiallabs.ai "
+                    "returned HTTP 403 (permanent)"
+                )
+                self.assertEqual(logs.output, [expected])
+
+    async def test_operator_logs_transport_failures(self) -> None:
+        """operator: Given a transport error, When a request fails, Then a warning names the provider and error type."""
+        config = ModelConfig("https://api.experientiallabs.ai/v1/decisions", "gpt-6-luna-decisions", "secret-key")
+
+        async def fetcher(url, *, method, headers, body: str | None = None, **_: object) -> StreamingResponse:
+            raise OSError
+
+        with (
+            self.assertLogs("anti_fwd_spam.model", "WARNING") as logs,
+            self.assertRaises(ModelRetryError) as raised,
+        ):
+            await spam_probability(fetcher, config, {})
+        self.assertTrue(raised.exception.retryable)
+        expected = "WARNING:anti_fwd_spam.model:Model request failed: api.experientiallabs.ai raised OSError"
+        self.assertEqual(logs.output, [expected])
+
+    async def test_operator_logs_unusable_model_answers(self) -> None:
+        """operator: Given an unusable answer, When classification ends, Then a warning names the provider."""
+        config = ModelConfig("https://api.experientiallabs.ai/v1/decisions", "gpt-6-luna-decisions", "secret-key")
+
+        async def fetcher(url, *, method, headers, body: str | None = None, **_: object) -> StreamingResponse:
+            async def read_body() -> bytes:
+                return b'{"answers":[]}'
+
+            return StreamingResponse(read_body, asyncio.Event())
+
+        with self.assertLogs("anti_fwd_spam.model", "WARNING") as logs:
+            self.assertIsNone(await spam_probability(fetcher, config, {}))
+        expected = (
+            "WARNING:anti_fwd_spam.model:Model response rejected: "
+            "api.experientiallabs.ai returned no valid spam decision"
+        )
+        self.assertEqual(logs.output, [expected])
+
 
 class ModelStreamTests(unittest.IsolatedAsyncioTestCase):
     async def test_user_requests_independent_spam_detection_for_a_reply(self) -> None:

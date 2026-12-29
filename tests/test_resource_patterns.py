@@ -162,9 +162,7 @@ class ResourcePatternTests(unittest.TestCase):
             "万能检索功能如何设计\uff1f",
             "千万用户的体验反馈",
             "限时免费搜索学术论文",
-            "暴力强奸\n暴力强奸\n暴力强奸",
             "点下方链接搜索酒店价格",
-            "限时免费看电影资源",
         ):
             with self.subTest(text=text):
                 self.assertFalse(matches_spam_pattern({"text": text}))

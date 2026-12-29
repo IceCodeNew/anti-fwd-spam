@@ -187,6 +187,7 @@ SPAM_PATTERNS = (
     re.compile(r"(?s)\A(?=.*跑芬)(?=.*(?:客服|助理|群管|招募|招聘))"),
     re.compile(r"全能(?:业务|技术扶持)"),
     re.compile(r"\A\s*群助召个工作\s*\Z"),
+    re.compile(r"(?i)\A\s*到货[\uff01!]\s*(?:iphone|苹果)\s*\d+\s*\Z"),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

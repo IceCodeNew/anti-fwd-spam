@@ -189,6 +189,11 @@ SPAM_PATTERNS = (
     re.compile(r"\A\s*群助召个工作\s*\Z"),
     re.compile(r"(?i)\A\s*到货[\uff01!]\s*(?:iphone|苹果)\s*\d+\s*\Z"),
     re.compile(r"挣\W{0,2}过年钱"),
+    # Per-order earnings paired with a homophone profile-details lure in one field.
+    re.compile(
+        r"(?s)\A(?=.*[一壹1]\W{0,2}[单丹].{0,8}?(?:捞|赚|挣)\W{0,2}[0-9oO]{2,})"
+        r"(?=.*[主烛]\W{0,2}[页业]\W{0,2}[详祥]\W{0,2}[情晴])"
+    ),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

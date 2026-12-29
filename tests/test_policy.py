@@ -84,6 +84,7 @@ class SpamPatternTests(unittest.TestCase):
             "骗子站点打死测试",
             "找个了解跑芬的客服",
             "全能技术扶持",
+            "群助召个工作",
             "只吸引对的人",
             "CC攻击测试打死目标",
             "DDOS攻击测试打穿",
@@ -176,6 +177,7 @@ class SpamPatternTests(unittest.TestCase):
             "游戏里打死测试怪拿奖励",
             "跑芬是什么意思\uff1f",
             "全能型选手",
+            "群助理招个工作\uff0c地点在北京",
             "国庆快乐呀大家",
         ):
             with self.subTest(text=text):

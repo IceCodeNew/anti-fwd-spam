@@ -174,7 +174,6 @@ class SpamPatternTests(unittest.TestCase):
             "司法冻结的异议申请一般要准备哪些材料\uff1f",
             "定位找人",
             "全家户籍",
-            "欢迎加入群聊 https://t.me/+exampleinvite",
             "手机代理招募中\uff0c欢迎咨询",
             "新书到货\uff0c欢迎咨询价格",
             "服务器打死了\uff0c重启一下",

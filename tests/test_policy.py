@@ -81,6 +81,7 @@ class SpamPatternTests(unittest.TestCase):
             "司法冻结\n查人定位",
             "手机代理全国招募中\uff0c欢迎联系 https://t.me/+exampleinvite",
             "最新机型到货\uff0c欢迎咨询价格\uff0c点击加入群聊 https://t.me/+exampleinvite",
+            "骗子站点打死测试",
             "只吸引对的人",
             "CC攻击测试打死目标",
             "DDOS攻击测试打穿",
@@ -169,6 +170,8 @@ class SpamPatternTests(unittest.TestCase):
             "欢迎加入群聊 https://t.me/+exampleinvite",
             "手机代理招募中\uff0c欢迎咨询",
             "新书到货\uff0c欢迎咨询价格",
+            "服务器打死了\uff0c重启一下",
+            "游戏里打死测试怪拿奖励",
             "国庆快乐呀大家",
         ):
             with self.subTest(text=text):

@@ -181,6 +181,8 @@ SPAM_PATTERNS = (
     ),
     # Commercial recruitment/sales wording paired with a group invite link in one field.
     re.compile(r"(?is)\A(?=.*(?:代理.{0,6}招募|全国招募|招募中|欢迎咨询价格|拿货价))(?=.*t\.me/\+)"),
+    # Attack-service test offers against a site (not crash slang or game talk).
+    re.compile(r"(?:站点|网站).{0,8}打死.{0,4}测试"),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

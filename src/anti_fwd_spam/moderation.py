@@ -30,6 +30,7 @@ from .model import (
     sticker_file_id,
     sticker_image,
 )
+from .moo import MOO_WORDS, claim_moo, count_moos, pick_cow, pick_line
 from .policy import (
     forwarded_sample_target,
     matches_bulk_ad,
@@ -433,9 +434,24 @@ class Moderator:
         if response is not None:
             return response
         try:
-            return await self.check_content(update)
+            response = await self.check_content(update)
         except EvidenceError:
             return AppResponse(503, MODEL_TASK_STORAGE_FAILURE)
+        if self.background is not None:
+            # Only a first delivery that passed local filtering starts background classification.
+            await self._moo(update)
+        return response
+
+    async def _moo(self, update: TelegramUpdate) -> None:
+        """Answer /moo with a cow without changing the moderation outcome."""
+        if update.edited or update.sent_at is None or _is_bot_sender(update.message):
+            return
+        moos = max(count_moos(command_argument(update.message, self.bot_username, f"/{word}")) for word in MOO_WORDS)
+        if not moos or not claim_moo(update.chat_id, int(time.time())):
+            return
+        cow = pick_cow(moos)
+        with contextlib.suppress(TelegramError):
+            await self._reply_text(update, f"{cow}\n{pick_line(update.sent_at)}", preformatted=len(cow))
 
     async def moderate_sources(
         self, update: TelegramUpdate, sources: tuple[int, ...], account_response: AppResponse | None
@@ -905,7 +921,8 @@ class Moderator:
         )
         return await self.report(update, source_id=source_id, remove_report=True)
 
-    async def _reply_text(self, update: TelegramUpdate, text: str) -> None:
+    async def _reply_text(self, update: TelegramUpdate, text: str, *, preformatted: int = 0) -> None:
+        """Reply in plain text, showing the first `preformatted` UTF-16 units in a monospace block."""
         await call_method(
             self.fetcher,
             self.config.bot_token,
@@ -914,6 +931,7 @@ class Moderator:
                 "chat_id": update.chat_id,
                 "text": text,
                 "reply_parameters": {"message_id": update.message_id, "allow_sending_without_reply": True},
+                **({"entities": [{"type": "pre", "offset": 0, "length": preformatted}]} if preformatted else {}),
             },
         )
 

@@ -86,6 +86,7 @@ class SpamPatternTests(unittest.TestCase):
             "全能技术扶持",
             "群助召个工作",
             "到货\uff01iPhone 18",
+            "需要一个挣过年钱的兄弟",
             "只吸引对的人",
             "CC攻击测试打死目标",
             "DDOS攻击测试打穿",
@@ -180,6 +181,7 @@ class SpamPatternTests(unittest.TestCase):
             "全能型选手",
             "群助理招个工作\uff0c地点在北京",
             "我的iPhone 18到货了",
+            "过年钱还没挣够",
             "国庆快乐呀大家",
         ):
             with self.subTest(text=text):

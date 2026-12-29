@@ -185,6 +185,7 @@ SPAM_PATTERNS = (
     re.compile(r"(?:站点|网站).{0,8}打死.{0,4}测试"),
     # Homophone money-mule wording paired with a staff role.
     re.compile(r"(?s)\A(?=.*跑芬)(?=.*(?:客服|助理|群管|招募|招聘))"),
+    re.compile(r"全能(?:业务|技术扶持)"),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

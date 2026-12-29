@@ -95,15 +95,35 @@ class MooTests(unittest.IsolatedAsyncioTestCase):
             moo_update("moo", 93, entities=[]),
             moo_update("/moo", 94, chat={"id": 42, "type": "private"}),
             moo_update("/moo", 95, **{"from": {"id": 43, "is_bot": True, "first_name": "Bot"}}),
+            moo_update("/moo", 89, sender_chat={"id": CHAT, "type": "supergroup", "title": "Group"}),
             moo_update("/moo", 96, forward_origin={"type": "hidden_user", "sender_user_name": "x", "date": NOW}),
         )
         for update in updates:
             with self.subTest(update=update):
                 await self.dispatch(update)
-        edited = moo_update("/moo", 97)
+        self.assertEqual(self.moos(), [])
+
+    async def test_user_editing_a_reply_into_a_moo_stays_silent(self) -> None:
+        """user: Given an edited reply, which is classified again, When it becomes /moo, Then the bot does not moo."""
+        target = {
+            "message_id": 80,
+            "date": NOW,
+            "chat": {"id": CHAT, "type": "supergroup"},
+            "from": {"id": 43, "is_bot": False, "first_name": "Friend"},
+            "text": "hello",
+        }
+        edited = moo_update("/moo", 97, reply_to_message=target)
         edited["edited_message"] = edited.pop("message")
         await self.dispatch(edited)
         self.assertEqual(self.moos(), [])
+        await self.dispatch(moo_update("/moo", 98, reply_to_message=target))
+        self.assertEqual(len(self.moos()), 1)
+
+    async def test_user_each_group_has_its_own_cooldown(self) -> None:
+        """user: Given a recent moo in one group, When another group sends /moo, Then the bot moos there too."""
+        await self.dispatch(moo_update(message_id=90))
+        await self.dispatch(moo_update(message_id=91, chat={"id": -200, "type": "supergroup"}))
+        self.assertEqual([moo["chat_id"] for moo in self.moos()], [CHAT, -200])
 
     async def test_user_cooldown_and_redelivery_prevent_repeats(self) -> None:
         """user: Given a recent moo, When commands repeat or are redelivered, Then the bot moos once per cooldown."""

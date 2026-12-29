@@ -30,7 +30,7 @@ from .model import (
     sticker_file_id,
     sticker_image,
 )
-from .moo import MOO_COMMANDS, claim_moo, count_moos, pick_cow, pick_line
+from .moo import MOO_WORDS, claim_moo, count_moos, pick_cow, pick_line
 from .policy import (
     forwarded_sample_target,
     matches_bulk_ad,
@@ -446,7 +446,7 @@ class Moderator:
         """Answer /moo with a cow without changing the moderation outcome."""
         if update.edited or update.sent_at is None or _is_bot_sender(update.message):
             return
-        moos = max(count_moos(command_argument(update.message, self.bot_username, command)) for command in MOO_COMMANDS)
+        moos = max(count_moos(command_argument(update.message, self.bot_username, f"/{word}")) for word in MOO_WORDS)
         if not moos or not claim_moo(update.chat_id, int(time.time())):
             return
         cow = pick_cow(moos)

@@ -10,7 +10,6 @@ from __future__ import annotations
 import secrets
 from datetime import UTC, datetime, timedelta
 
-MOO_COMMANDS = ("/moo", "/moow")
 MOO_WORDS = frozenset({"moo", "moow"})
 MOO_COOLDOWN_SECONDS = 30
 NEW_YEAR_DAYS = 3

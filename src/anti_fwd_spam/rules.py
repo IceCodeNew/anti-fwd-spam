@@ -183,6 +183,8 @@ SPAM_PATTERNS = (
     re.compile(r"(?is)\A(?=.*(?:代理.{0,6}招募|全国招募|招募中|欢迎咨询价格|拿货价))(?=.*t\.me/\+)"),
     # Attack-service test offers against a site (not crash slang or game talk).
     re.compile(r"(?:站点|网站).{0,8}打死.{0,4}测试"),
+    # Homophone money-mule wording paired with a staff role.
+    re.compile(r"(?s)\A(?=.*跑芬)(?=.*(?:客服|助理|群管|招募|招聘))"),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

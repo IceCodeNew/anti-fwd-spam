@@ -180,6 +180,8 @@ class SpamPatternTests(unittest.TestCase):
             "游戏里打死测试怪拿奖励",
             "跑芬是什么意思\uff1f",
             "全能型选手",
+            "我们公司全能业务范围很广",
+            "我想挣过年钱",
             "群助理招个工作\uff0c地点在北京",
             "我的iPhone 18到货了",
             "过年钱还没挣够",

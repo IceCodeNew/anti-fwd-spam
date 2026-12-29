@@ -185,10 +185,10 @@ SPAM_PATTERNS = (
     re.compile(r"(?:站点|网站).{0,8}打死.{0,4}测试"),
     # Homophone money-mule wording paired with a staff role.
     re.compile(r"(?s)\A(?=.*跑芬)(?=.*(?:客服|助理|群管|招募|招聘))"),
-    re.compile(r"全能(?:业务|技术扶持)"),
+    re.compile(r"全能技术扶持"),
     re.compile(r"\A\s*群助召个工作\s*\Z"),
     re.compile(r"(?i)\A\s*到货[\uff01!]\s*(?:iphone|苹果)\s*\d+\s*\Z"),
-    re.compile(r"挣\W{0,2}过年钱"),
+    re.compile(r"(?:需要|找|招).{0,8}?挣\W{0,2}过年钱|挣\W{0,2}过年钱的(?:兄弟|朋友|人)"),
     # Per-order earnings paired with a homophone profile-details lure in one field.
     re.compile(
         r"(?s)\A(?=.*[一壹1]\W{0,2}[单丹].{0,8}?(?:捞|赚|挣)\W{0,2}[0-9oO]{2,})"

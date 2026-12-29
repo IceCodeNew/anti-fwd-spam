@@ -44,7 +44,7 @@ class SpamPatternTests(unittest.TestCase):
             *(
                 prefix + verb + suffix
                 for prefix, verb, suffix in product(
-                    ("批量", "源头"), ("出售", "出手", "直出", "直发", "直卖"), ("", "服务器")
+                    ("批量", "源头"), ("出售", "出手", "直出", "直发", "直卖"), ("", "飞机号")
                 )
             ),
             "源头直出飞机号是卖什么\uff1f",
@@ -144,6 +144,8 @@ class SpamPatternTests(unittest.TestCase):
             "24小时在线",
             "批量",
             "出售飞机号",
+            "批量出售服务器\uff0c价格私聊",
+            "源头直出工厂价\uff0c欢迎咨询",
             "源头直供",
             "源头直接发货",
             "源头直 出",
@@ -183,12 +185,15 @@ class SpamPatternTests(unittest.TestCase):
             "定位找人",
             "全家户籍",
             "手机代理招募中\uff0c欢迎咨询",
+            "全国招募志愿者\uff0c欢迎加入 https://t.me/+exampleinvite",
+            "活动招募中\uff0c详情进群 https://t.me/+exampleinvite",
             "新书到货\uff0c欢迎咨询价格",
             "服务器打死了\uff0c重启一下",
             "这个网站被打死了\uff0c测试一下能不能恢复",
             "游戏里打死测试怪拿奖励",
             "跑芬是什么意思\uff1f",
             "全能型选手",
+            "我们提供全能技术扶持服务\uff0c欢迎咨询",
             "我们公司全能业务范围很广",
             "我想挣过年钱",
             "群助理招个工作\uff0c地点在北京",

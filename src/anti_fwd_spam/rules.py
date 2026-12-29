@@ -156,7 +156,10 @@ SPAM_PATTERNS = (
         r"|(?:在线|全天).{0,6}需要代发|代发\s*24\s*h"
     ),
     # Bulk sales and direct-supplier offers.
-    re.compile(r"(?:批量|源头)(?:出售|出手|直出|直发|直卖)"),
+    re.compile(
+        r"(?:批量|源头)(?:出售|出手|直出|直发|直卖)(?:飞机号|账号|接码|手机卡)"
+        r"|\A\s*(?:批量|源头)(?:出售|出手|直出|直发|直卖)\s*\Z"
+    ),
     # Membership wholesale with price, or USDT activating a duration (not past-tense 开了).
     re.compile(
         r"(?i)会员批发\s*\d+(?:\.\d+)?\s*[u元块]|\d+(?:\.\d+)?\s*(?:[u元块]\s*会员批发|u\s*开\s*(?:\d+\s*个?月|半年|\d+\s*年))"
@@ -189,12 +192,12 @@ SPAM_PATTERNS = (
         r"[^\n]{0,4}?现在(?:直接|免费|不用花钱)?(?:进|加入)[了去]?[\uff1f?\uff01!…\s]*\Z"
     ),
     # Commercial recruitment/sales wording paired with a group invite link in one field.
-    re.compile(r"(?is)\A(?=.*(?:代理.{0,6}招募|全国招募|招募中|欢迎咨询价格|拿货价))(?=.*t\.me/\+)"),
+    re.compile(r"(?is)\A(?=.*(?:代理.{0,6}招募|欢迎咨询价格|拿货价))(?=.*t\.me/\+)"),
     # Attack-service test offers against a site (not crash slang or game talk).
     re.compile(r"(?:站点|网站).{0,8}打死\s*测试"),
     # Homophone money-mule wording paired with a staff role.
     re.compile(r"(?s)\A(?=.*跑芬)(?=.*(?:客服|助理|群管|招募|招聘))"),
-    re.compile(r"全能技术扶持"),
+    re.compile(r"\A[\W_]*全能技术扶持[\W_]*\Z"),
     re.compile(r"\A\s*群助召个工作\s*\Z"),
     re.compile(r"(?i)\A\s*到货[\uff01!]\s*(?:iphone|苹果)\s*\d+\s*\Z"),
     re.compile(r"(?:需要|找|招).{0,8}?挣\W{0,2}过年钱|挣\W{0,2}过年钱的(?:兄弟|朋友|人)"),

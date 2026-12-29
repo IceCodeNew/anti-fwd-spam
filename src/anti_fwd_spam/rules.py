@@ -157,6 +157,8 @@ SPAM_PATTERNS = (
     ),
     # Income and per-order/photo task recruitment (not past-tense photo talk).
     re.compile(r"(?s)\A(?=.*(?:洗[米钱]|手\W*速\W*快|[来莱]))(?=.*日\W*[赚收撸入])"),
+    # Separator-split money-washing wording paired with a per-day amount (o/O for 0).
+    re.compile(r"(?s)\A(?=.*洗\W{0,2}[米钱])(?=.*一天\W{0,2}[0-9oO]{3,})"),
     re.compile(
         r"拍(?![了过])[^\n。\uff01\uff1f]{0,4}?(?:收款码|商家码|店铺|门头|私家车|豪车)[^\n。\uff01\uff1f]{0,6}?"
         r"(?:\d+(?:\s*[-~至到]\s*\d+)?|[一二三四五六七八九壹贰叁肆伍陆柒捌玖][十百千拾佰仟]"

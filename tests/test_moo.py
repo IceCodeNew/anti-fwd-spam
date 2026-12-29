@@ -53,19 +53,43 @@ class MooTests(unittest.IsolatedAsyncioTestCase):
         return self.telegram.calls_named("sendMessage")
 
     async def test_user_any_member_gets_a_moo(self) -> None:
-        """user: Given an ordinary member, When they send a bare moo command, Then the bot replies and keeps it."""
+        """user: Given an ordinary member, When they send a moo command, Then the bot replies and keeps it."""
         for index, text in enumerate(("/moo", "/moow", "/MOO", "/moo@test_bot")):
             with self.subTest(text=text):
                 moo._last_moo.clear()  # noqa: SLF001 - Each spelling starts outside the cooldown.
                 self.assertEqual(await self.dispatch(moo_update(text, 90 + index)), 200)
                 self.assertEqual(len(self.moos()), index + 1)
-                self.assertIn(self.moos()[-1]["text"], moo.MOO_REPLIES)
+                self.assertTrue(str(self.moos()[-1]["text"]).endswith(moo.MOO_LINES))
         self.assertEqual(self.telegram.calls_named("deleteMessage"), [])
 
+    async def test_user_more_moos_summon_another_cow(self) -> None:
+        """user: Given one to three moos, When the command arrives, Then each count shows its own monospace cow."""
+        scenes = (("/moo", "- -  )~"), ("/moo moo", "NIUQU"), ("/moow MOO moow", "z z Z"))
+        for index, (text, feature) in enumerate(scenes):
+            with self.subTest(text=text):
+                moo._last_moo.clear()  # noqa: SLF001 - Each count starts outside the cooldown.
+                await self.dispatch(moo_update(text, 90 + index))
+                reply = self.moos()[-1]
+                cow, _, line = str(reply["text"]).rpartition("\n")
+                self.assertIn(feature, cow)
+                self.assertIn(line, moo.MOO_LINES)
+                self.assertEqual(reply["entities"], [{"type": "pre", "offset": 0, "length": len(cow)}])
+        moo._last_moo.clear()  # noqa: SLF001 - The larger count also starts outside the cooldown.
+        await self.dispatch(moo_update("/moo" + " moo" * 9, 99))
+        self.assertIn(str(self.moos()[-1]["text"]).rpartition("\n")[0], moo.COWS)
+
+    def test_user_cows_survive_telegram_formatting(self) -> None:
+        """user: Given Telegram trims leading spaces, When a cow is sent, Then its first line still lines up."""
+        for cow in moo.COWS:
+            with self.subTest(cow=cow):
+                self.assertTrue(cow.isascii())
+                self.assertFalse(cow[0].isspace())
+
     async def test_user_other_messages_stay_silent(self) -> None:
-        """user: Given text that is not a bare moo for this bot, When it arrives, Then the bot does not moo."""
+        """user: Given text that is not only a moo for this bot, When it arrives, Then the bot does not moo."""
         updates = (
             moo_update("/moo hello", 90),
+            moo_update("/moo moo https://example.com", 98),
             moo_update("/moo@other_bot", 91),
             moo_update("/moose", 92),
             moo_update("moo", 93, entities=[]),
@@ -112,11 +136,11 @@ class MooTests(unittest.IsolatedAsyncioTestCase):
     def test_user_new_year_lines_follow_utc8(self) -> None:
         """user: Given January 1-3 in UTC+8, When a line is chosen, Then it comes from the New Year set."""
         cases = (
-            (datetime(2026, 12, 31, 15, 59, 59, tzinfo=UTC), moo.MOO_REPLIES),
-            (datetime(2026, 12, 31, 16, 0, tzinfo=UTC), moo.NEW_YEAR_REPLIES),
-            (datetime(2027, 1, 3, 15, 59, 59, tzinfo=UTC), moo.NEW_YEAR_REPLIES),
-            (datetime(2027, 1, 3, 16, 0, tzinfo=UTC), moo.MOO_REPLIES),
+            (datetime(2026, 12, 31, 15, 59, 59, tzinfo=UTC), moo.MOO_LINES),
+            (datetime(2026, 12, 31, 16, 0, tzinfo=UTC), moo.NEW_YEAR_LINES),
+            (datetime(2027, 1, 3, 15, 59, 59, tzinfo=UTC), moo.NEW_YEAR_LINES),
+            (datetime(2027, 1, 3, 16, 0, tzinfo=UTC), moo.MOO_LINES),
         )
         for moment, lines in cases:
             with self.subTest(moment=moment):
-                self.assertIn(moo.moo_reply(int(moment.timestamp())), lines)
+                self.assertIn(moo.pick_line(int(moment.timestamp())), lines)

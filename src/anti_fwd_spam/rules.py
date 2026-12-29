@@ -146,7 +146,10 @@ SPAM_PATTERNS = (
     # Sexual solicitation.
     re.compile(r"(?:极品|新人|童颜|嫩)小?萝莉(?!塔)|(?:萝莉|约炮|包夜|外围|楼凤)(?:上门|包夜|资源)"),
     # Attack services.
-    re.compile(r"(?is)\A(?=.*(?:(?<![a-z])(?:ddos|cc)(?![a-z])|攻击测试))(?=.*攻击)(?=.*(?:接|[打日][死穿]))"),
+    re.compile(
+        r"(?is)\A(?=.*(?:(?<![a-z])(?:ddos|cc)(?![a-z])|攻击测试))(?=.*攻击)"
+        r"(?=.*(?:接\s*(?:非法\s*)?(?:ddos|cc|攻击)|接单|[打日][死穿]))"
+    ),
     # Advertising distribution.
     re.compile(r"广[\W_]{0,2}告[\W_]{0,2}代[\W_]{0,2}发|(?is:\A(?=.*代发)(?=.*(?:24\s*(?:小时|h)|全天)))"),
     # Bulk sales and direct-supplier offers.
@@ -182,7 +185,7 @@ SPAM_PATTERNS = (
     # Commercial recruitment/sales wording paired with a group invite link in one field.
     re.compile(r"(?is)\A(?=.*(?:代理.{0,6}招募|全国招募|招募中|欢迎咨询价格|拿货价))(?=.*t\.me/\+)"),
     # Attack-service test offers against a site (not crash slang or game talk).
-    re.compile(r"(?:站点|网站).{0,8}打死.{0,4}测试"),
+    re.compile(r"(?:站点|网站).{0,8}打死\s*测试"),
     # Homophone money-mule wording paired with a staff role.
     re.compile(r"(?s)\A(?=.*跑芬)(?=.*(?:客服|助理|群管|招募|招聘))"),
     re.compile(r"全能技术扶持"),

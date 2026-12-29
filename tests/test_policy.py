@@ -107,8 +107,8 @@ class SpamPatternTests(unittest.TestCase):
 
     def test_user_combines_elements_without_order_or_cross_field_matching(self) -> None:
         for elements in (
-            *product(("DDOS", "CC"), ("攻击",), ("接", "打死", "打穿", "日死", "日穿")),
-            *product(("攻击测试",), ("接", "打死", "打穿", "日死", "日穿")),
+            *product(("DDOS", "CC"), ("攻击",), ("打死", "打穿", "日死", "日穿")),
+            *product(("攻击测试",), ("打死", "打穿", "日死", "日穿")),
             ("代发", "24小时"),
             *product(("洗米", "洗钱", "手速快", "来", "莱"), ("日赚", "日收", "日撸", "日入")),
         ):
@@ -132,6 +132,8 @@ class SpamPatternTests(unittest.TestCase):
             "广a告代发",
             "广新告代发",
             "我们遭到DDOS攻击",
+            "接到告警\uff0c正在遭受DDOS攻击",
+            "我们接到了CC攻击的通知",
             "接DDOS防御",
             "接攻击",
             "接access攻击",
@@ -177,6 +179,7 @@ class SpamPatternTests(unittest.TestCase):
             "手机代理招募中\uff0c欢迎咨询",
             "新书到货\uff0c欢迎咨询价格",
             "服务器打死了\uff0c重启一下",
+            "这个网站被打死了\uff0c测试一下能不能恢复",
             "游戏里打死测试怪拿奖励",
             "跑芬是什么意思\uff1f",
             "全能型选手",

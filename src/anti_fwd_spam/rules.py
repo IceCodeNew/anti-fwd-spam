@@ -179,6 +179,8 @@ SPAM_PATTERNS = (
         r"\A\s*[^\n]{0,8}?(?:花钱|付费)(?:进|加入|买)的[^\n。\uff01\uff1f]{0,12}?频道"
         r"[^\n]{0,4}?现在(?:直接|免费|不用花钱)?(?:进|加入)[了去]?[\uff1f?\uff01!…\s]*\Z"
     ),
+    # Commercial recruitment/sales wording paired with a group invite link in one field.
+    re.compile(r"(?is)\A(?=.*(?:代理.{0,6}招募|全国招募|招募中|欢迎咨询价格|拿货价))(?=.*t\.me/\+)"),
     # Exact phrase.
     re.compile(r"\A只吸引对的人\Z"),
 )

@@ -79,6 +79,8 @@ class SpamPatternTests(unittest.TestCase):
             "查人定位 冻结解封 户籍资料 🔥",
             "全家户籍 定位找人",
             "司法冻结\n查人定位",
+            "手机代理全国招募中\uff0c欢迎联系 https://t.me/+exampleinvite",
+            "最新机型到货\uff0c欢迎咨询价格\uff0c点击加入群聊 https://t.me/+exampleinvite",
             "只吸引对的人",
             "CC攻击测试打死目标",
             "DDOS攻击测试打穿",
@@ -164,6 +166,9 @@ class SpamPatternTests(unittest.TestCase):
             "司法冻结的异议申请一般要准备哪些材料\uff1f",
             "定位找人",
             "全家户籍",
+            "欢迎加入群聊 https://t.me/+exampleinvite",
+            "手机代理招募中\uff0c欢迎咨询",
+            "新书到货\uff0c欢迎咨询价格",
             "国庆快乐呀大家",
         ):
             with self.subTest(text=text):

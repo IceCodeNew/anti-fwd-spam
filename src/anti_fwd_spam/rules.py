@@ -151,7 +151,10 @@ SPAM_PATTERNS = (
         r"(?=.*(?:接\s*(?:非法\s*)?(?:ddos|cc|攻击)|接单|[打日][死穿]))"
     ),
     # Advertising distribution.
-    re.compile(r"广[\W_]{0,2}告[\W_]{0,2}代[\W_]{0,2}发|(?is:\A(?=.*代发)(?=.*(?:24\s*(?:小时|h)|全天)))"),
+    re.compile(
+        r"(?is)广[\W_]{0,2}告[\W_]{0,2}代[\W_]{0,2}发|需要代发.{0,6}(?:在线|24|全天)"
+        r"|(?:在线|全天).{0,6}需要代发|代发\s*24\s*h"
+    ),
     # Bulk sales and direct-supplier offers.
     re.compile(r"(?:批量|源头)(?:出售|出手|直出|直发|直卖)"),
     # Membership wholesale with price, or USDT activating a duration (not past-tense 开了).
@@ -159,7 +162,10 @@ SPAM_PATTERNS = (
         r"(?i)会员批发\s*\d+(?:\.\d+)?\s*[u元块]|\d+(?:\.\d+)?\s*(?:[u元块]\s*会员批发|u\s*开\s*(?:\d+\s*个?月|半年|\d+\s*年))"
     ),
     # Income and per-order/photo task recruitment (not past-tense photo talk).
-    re.compile(r"(?s)\A(?=.*(?:洗[米钱]|手\W*速\W*快|[来莱]))(?=.*日\W*[赚收撸入])"),
+    re.compile(
+        r"(?s)\A(?=.*(?:洗[米钱]|手\W*速\W*快|来搞|莱(?![\u4e00-\u9fff])))"
+        r"(?=.*日\W*[赚收撸入]\W{0,2}(?:上\s*[万千wWkK]|[0-9oO]|[一二三四五六七八九十百千万]))"
+    ),
     # Separator-split money-washing wording paired with a per-day amount (o/O for 0).
     re.compile(r"(?s)\A(?=.*洗\W{0,2}[米钱])(?=.*一天\W{0,2}[0-9oO]{3,})"),
     re.compile(

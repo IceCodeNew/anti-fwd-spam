@@ -109,8 +109,7 @@ class SpamPatternTests(unittest.TestCase):
         for elements in (
             *product(("DDOS", "CC"), ("攻击",), ("打死", "打穿", "日死", "日穿")),
             *product(("攻击测试",), ("打死", "打穿", "日死", "日穿")),
-            ("代发", "24小时"),
-            *product(("洗米", "洗钱", "手速快", "来", "莱"), ("日赚", "日收", "日撸", "日入")),
+            *product(("洗米", "洗钱", "手速快", "来搞"), ("日赚1W", "日收8千", "日撸1W", "日入上万")),
         ):
             for order in permutations(elements):
                 with self.subTest(order=order):
@@ -139,6 +138,9 @@ class SpamPatternTests(unittest.TestCase):
             "接access攻击",
             "广告",
             "代发",
+            "快递代发\uff0c24小时内发货",
+            "代发工资\uff0c全天可查",
+            "需要代发服务吗\uff1f",
             "24小时在线",
             "批量",
             "出售飞机号",
@@ -155,6 +157,10 @@ class SpamPatternTests(unittest.TestCase):
             "详情看简介",
             "日赚九千",
             "手速快来搞",
+            "来看看\uff0c我日赚500的工资是怎么算的",
+            "我来这家公司日赚500",
+            "新来的同事说他以前日赚九千",
+            "莱阳的苹果日入上万斤",
             "只吸引对的人\n",
             " 只吸引对的人",
             "只吸引对的人。",

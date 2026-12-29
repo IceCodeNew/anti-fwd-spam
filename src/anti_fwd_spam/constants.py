@@ -10,6 +10,9 @@ MODEL_TIMEOUT_SECONDS = 8
 
 MAX_MODEL_RESPONSE_BYTES = 65_536
 
+# Provider error codes are short identifiers; a longer value is untrusted text and is not logged.
+MAX_MODEL_ERROR_CODE_LENGTH = 64
+
 SPAM_THRESHOLD = 0.90
 ESTABLISHED_SPAM_THRESHOLD = 0.95
 

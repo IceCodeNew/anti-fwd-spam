@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from .constants import (
+    MAX_MODEL_ERROR_CODE_LENGTH,
     MAX_MODEL_RESPONSE_BYTES,
     MAX_PROFILE_BIO_BYTES,
     MAX_PROFILE_HANDLES,
@@ -318,21 +319,46 @@ async def spam_probability(
             headers=headers,
             body=json.dumps(payload, ensure_ascii=False),
         )
-        return response.status, await read_bounded_response(response, MAX_MODEL_RESPONSE_BYTES)
+        # Provider error bodies carry the machine-readable reason, so they are read within the same bound.
+        return response.status, await read_bounded_response(response, MAX_MODEL_RESPONSE_BYTES, allow_error_status=True)
 
+    provider = urlsplit(config.url).hostname
     try:
         status, body = await asyncio.wait_for(send_and_read(), timeout=MODEL_TIMEOUT_SECONDS)
     except Exception as error:
         # Workers fetch can raise JavaScript exceptions; callers must not log their secrets.
+        logging.getLogger(__name__).warning("Model request failed: %s raised %s", provider, type(error).__name__)
         raise ModelRetryError from error
-    if (
-        status in {HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.TOO_MANY_REQUESTS}
-        or status >= HTTPStatus.INTERNAL_SERVER_ERROR
-    ):
-        raise ModelRetryError
     if status != HTTPStatus.OK:
-        raise ModelRetryError(retryable=False)
-    return _decode_probability(body, decisions=decisions)
+        retryable = (
+            status in {HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.TOO_MANY_REQUESTS}
+            or status >= HTTPStatus.INTERNAL_SERVER_ERROR
+        )
+        kind = "retryable" if retryable else "permanent"
+        reason = _error_reason(body)
+        detail = f" ({kind}: {reason})" if reason else f" ({kind})"
+        logging.getLogger(__name__).warning("Model request failed: %s returned HTTP %d%s", provider, status, detail)
+        raise ModelRetryError(retryable=retryable)
+    probability = _decode_probability(body, decisions=decisions)
+    if probability is None:
+        logging.getLogger(__name__).warning("Model response rejected: %s returned no valid spam decision", provider)
+    return probability
+
+
+def _error_reason(body: bytes) -> str | None:
+    """Extract a bounded provider error code without echoing untrusted response text."""
+    try:
+        payload = json.loads(body)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    error = payload.get("error")
+    candidates = (error.get("code") if isinstance(error, dict) else None, payload.get("code"))
+    for candidate in candidates:
+        if isinstance(candidate, str) and 0 < len(candidate) <= MAX_MODEL_ERROR_CODE_LENGTH:
+            return candidate
+    return None
 
 
 def _decode_probability(body: bytes, *, decisions: bool) -> float | None:

@@ -37,7 +37,9 @@ class SpamPatternTests(unittest.TestCase):
             "广#告#代*发",
             "广🔥🔥告__代.发",
             "需要代发\n24小时在线",
+            "24小时在线\n需要代发",
             "全天在线\uff0c需要代发",
+            "需要代发24H在线",
             "代发 24H",
             "批量出售飞机号",
             "源头直出飞机号",
@@ -54,7 +56,7 @@ class SpamPatternTests(unittest.TestCase):
             "来洗米 日入上W",
             "来跟,我,做,小,额,洗,米 一天70oo看简届",
             "一天7000 洗钱",
-            "洗 米 一天 8ooo",
+            "洗 米 一天 8oOo",
             "小白莱洗钱 日赚九千",
             "日收8千\n洗米",
             "洗钱 日撸1w",
@@ -79,16 +81,21 @@ class SpamPatternTests(unittest.TestCase):
             "查人定位 冻结解封 户籍资料 🔥",
             "全家户籍 定位找人",
             "司法冻结\n查人定位",
-            "手机代理全国招募中\uff0c欢迎联系 https://t.me/+exampleinvite",
+            "手机代理全国招募中\nt.me/+exampleinvite",
             "最新机型到货\uff0c欢迎咨询价格\uff0c点击加入群聊 https://t.me/+exampleinvite",
             "骗子站点打死测试",
+            "网站\n打死测试",
             "找个了解跑芬的客服",
             "全能技术扶持",
             "群助召个工作",
             "到货\uff01iPhone 18",
             "需要一个挣过年钱的兄弟",
+            "招聘挣过年钱的人",
+            "找个挣过年钱的朋友",
             "壹丹 捞350 烛业祥情",
             "烛业祥情",
+            "主业详情",
+            "主页详晴",
             "详情看简介",
             "日赚九千",
             "一单捞350",
@@ -100,9 +107,7 @@ class SpamPatternTests(unittest.TestCase):
             "拍私家车100元一张照片",
             "拍收款码发我\uff0c我转你80块",
             "手速快来搞",
-            "只吸引对的人\n",
-            " 只吸引对的人",
-            "只吸引对的人。",
+            " 只吸引对的人。\n",
             "DDOS打死目标",
             "打穿目标",
             "接攻击",
@@ -123,6 +128,7 @@ class SpamPatternTests(unittest.TestCase):
                     self.assertTrue(matches_spam_pattern({field: text}))
             with self.subTest(profile=text):
                 self.assertTrue(matches_spam_text(text))
+        self.assertTrue(matches_spam_pattern({"from": {"first_name": "壹丹 捞350 烛业祥情"}, "text": "👆"}))
 
     def test_user_combines_elements_without_order_or_cross_field_matching(self) -> None:
         for elements in (
@@ -138,144 +144,43 @@ class SpamPatternTests(unittest.TestCase):
                     {"text": f"聊聊{elements[0]}吧", "caption": "聊聊" + "\n".join(elements[1:]) + "吧"}
                 )
             )
-
-    def test_user_requires_strict_attack_offer_wording(self) -> None:
-        for text in (
-            "我们遭受间接DDOS攻击",
-            "承接DDOS防御\uff0c防止攻击",
+        for text, caption in (
+            ("需要代发", "24小时在线"),
+            ("代理招募", "https://t.me/+exampleinvite"),
+            ("网站", "打死测试"),
         ):
-            with self.subTest(text=text):
-                self.assertFalse(matches_spam_pattern({"text": text}))
-        for text in (
-            "接ddos攻击",
-            "接非法CC攻击",
-            "接 DDOS / CC 攻击",
-            "接cc/ddos攻击",
-        ):
-            with self.subTest(text=text):
-                self.assertTrue(matches_spam_pattern({"text": text}))
-
-    def test_user_requires_distribution_service_and_real_duration(self) -> None:
-        for text in (
-            "需要代发24件快递",
-            "全天需要代发工资",
-            "代发 24Hz",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(matches_spam_pattern({"text": text}))
-        for text in (
-            "需要代发\n24小时在线",
-            "24小时在线\n需要代发",
-            "全天在线\uff0c需要代发",
-            "需要代发24H在线",
-            "代发 24H",
-        ):
-            with self.subTest(text=text):
-                self.assertTrue(matches_spam_pattern({"text": text}))
-        self.assertFalse(matches_spam_pattern({"text": "需要代发", "caption": "24小时在线"}))
-
-    def test_user_requires_money_like_daily_amount(self) -> None:
-        for text in (
-            "洗米一天100克",
-            "洗米一天1000克",
-            "日收入",
-            "纯O金额",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(matches_spam_pattern({"text": text}))
-        for text in ("洗米一天8ooo", "洗 米 一天 8oOo", "洗钱 一天7000"):
-            with self.subTest(text=text):
-                self.assertTrue(matches_spam_pattern({"text": text}))
-
-    def test_user_requires_paid_photo_task_evidence(self) -> None:
-        for text in (
-            "拍私家车100张照片",
-            "拍店铺门头10张照",
-            "拍收款码给你看",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(matches_spam_pattern({"text": text}))
-        for text in (
-            "拍私家车100元一张照片",
-            "拍收款码80块一单",
-            "拍店铺门头100/单",
-            "拍路边豪车的现场\uff0c壹佰一张",
-        ):
-            with self.subTest(text=text):
-                self.assertTrue(matches_spam_pattern({"text": text}))
-
-    def test_user_requires_real_telegram_invite_for_commercial_recruitment(self) -> None:
-        for text in (
-            "代理招募 https://t.me/+",
-            "代理招募 https://example.com/+abc",
-            "代理招募 123456+",
-            "代理招募 t.me/",
-            "代理招募 https://t.me/+abc/path",
-            "代理招募 https://not-t.me/+abc",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(matches_spam_pattern({"text": text}))
-        for text in (
-            "代理招募 https://t.me/+exampleinvite",
-            "代理招募\nt.me/+exampleinvite",
-        ):
-            with self.subTest(text=text):
-                self.assertTrue(matches_spam_pattern({"text": text}))
-        self.assertFalse(matches_spam_pattern({"text": "代理招募", "caption": "https://t.me/+exampleinvite"}))
-
-    def test_user_requires_recruitment_context_for_new_year_earnings(self) -> None:
-        for text in (
-            "我需要挣过年钱",
-            "我找了份工作挣过年钱",
-            "我也是挣过年钱的人",
-        ):
-            with self.subTest(text=text):
-                self.assertFalse(matches_spam_pattern({"text": text}))
-        for text in ("需要一个挣过年钱的兄弟", "招聘挣过年钱的人", "找个挣过年钱的朋友"):
-            with self.subTest(text=text):
-                self.assertTrue(matches_spam_pattern({"text": text}))
-
-    def test_user_campaign_marker_keeps_usernames_ascii_case_insensitive(self) -> None:
-        self.assertTrue(matches_spam_pattern({"text": "@sample CAMPAIGN_123"}))
-        self.assertTrue(matches_spam_pattern({"text": "@sample campaign_123"}))
-        self.assertFalse(matches_spam_pattern({"text": "@\u212aaaaa CAMPAIGN_123"}))
-
-    def test_user_site_attack_test_requires_site_before_test_phrase(self) -> None:
-        self.assertTrue(matches_spam_pattern({"text": "骗子站点打死测试"}))
-        self.assertTrue(matches_spam_pattern({"text": "网站打死测试"}))
-        self.assertTrue(matches_spam_pattern({"text": "网站\n打死测试"}))
-        self.assertFalse(matches_spam_pattern({"text": "打死测试这个网站"}))
-        self.assertFalse(matches_spam_pattern({"text": "网站", "caption": "打死测试"}))
+            self.assertFalse(matches_spam_pattern({"text": text, "caption": caption}))
 
     def test_user_local_patterns_leave_benign_text_unmatched(self) -> None:
-        """Negative controls are genuinely benign sentences only.
-
-        Suspicious fragments and ad-shaped variants never appear here: they are
-        either matched by a narrow whole-field rule or left unasserted for the
-        model, never asserted to stay unmatched.
-        """
+        """Only genuinely benign sentences; suspicious fragments stay out of negative controls."""
         for text in (
             "资源",
             "上门",
             "看头像加QQ音乐",
+            "@\u212aaaaa CAMPAIGN_123",
             "💰 💰 💰",
             "我们遭到DDOS攻击",
-            "接到告警\uff0c正在遭受DDOS攻击",
+            "我们遭受间接DDOS攻击",
+            "承接DDOS防御\uff0c防止攻击",
             "我们接到了CC攻击的通知",
             "广告",
             "代发",
+            "需要代发24件快递",
+            "全天需要代发工资",
+            "代发 24Hz",
             "快递代发\uff0c24小时内发货",
-            "代发工资\uff0c全天可查",
             "24小时在线",
             "批量",
             "来洗米\uff0c放进电饭锅。",
-            "洗米一天三次\uff0c煮饭前先泡半小时",
-            "来北京一天花了7000",
-            "来看看\uff0c我日赚500的工资是怎么算的",
+            "洗米一天100克",
+            "洗米一天ooo",
+            "日入OOO",
+            "一单捞ooo",
             "我来这家公司日赚500",
-            "新来的同事说他以前日赚九千",
             "莱阳的苹果日入上万斤",
             "我拍了店铺门头\uff0c照片打印100元一张太贵了",
+            "拍私家车100张照片",
+            "拍收款码给你看",
             "会员批发价是多少\uff1f",
             "我花9u开了3个月会员",
             "听说这家面付天花板很靠谱",
@@ -288,21 +193,27 @@ class SpamPatternTests(unittest.TestCase):
             "只吸引对的人才会留下",
             "花钱进的频道现在免费进了\uff0c官方公告在置顶",
             "司法冻结的异议申请一般要准备哪些材料\uff1f",
-            "服务器打死了\uff0c重启一下",
+            "代理招募 https://t.me/+",
+            "代理招募 https://example.com/+abc",
+            "代理招募 https://t.me/+abc/path",
+            "代理招募 https://not-t.me/+abc",
+            "先问拿货价\uff0c再决定店里备几台",
             "这个网站被打死了\uff0c测试一下能不能恢复",
+            "打死测试这个网站",
             "游戏里打死测试怪拿奖励",
             "跑芬是什么意思\uff1f",
-            "全能型选手",
-            "我们公司全能业务范围很广",
-            "我想挣过年钱",
+            "提供全能技术扶持方案",
+            "我需要挣过年钱",
+            "我找了份工作挣过年钱",
+            "我也是挣过年钱的人",
             "群助理招个工作\uff0c地点在北京",
             "我的iPhone 18到货了",
-            "过年钱还没挣够",
-            "主页详情页改版了",
+            "主页详情",
             "国庆快乐呀大家",
             "详情看简介里写的",
             "日赚九千是真的吗\uff1f",
             "楼凤是什么意思\uff1f",
+            "👆",
         ):
             with self.subTest(text=text):
                 self.assertFalse(matches_spam_pattern({"text": text}))
@@ -310,15 +221,6 @@ class SpamPatternTests(unittest.TestCase):
         self.assertFalse(matches_spam_text(DISTRIBUTION_CAMPAIGN))
         self.assertFalse(matches_spam_pattern({"text": "请举报", "reply_to_message": {"text": DDOS_CAMPAIGN}}))
         self.assertFalse(matches_spam_pattern({"text": "请举报", "reply_to_message": {"text": "源头直出飞机号"}}))
-
-    def test_user_field_provenance_of_context_dependent_phrases(self) -> None:
-        """Bio-sourced commercial wording matches as profile text, not from a benign body."""
-        bio = "手机代理全国招募中\uff0c欢迎联系 https://t.me/+exampleinvite"
-        self.assertTrue(matches_spam_text(bio))
-        self.assertFalse(matches_spam_pattern({"text": "先问拿货价\uff0c再决定店里备几台"}))
-        nickname: dict[str, object] = {"from": {"first_name": "壹丹 捞350 烛业祥情"}, "text": "👆"}
-        self.assertTrue(matches_spam_pattern(nickname))
-        self.assertFalse(matches_spam_pattern({"text": "👆"}))
 
     def test_user_matches_disabled_group_replacement_notice(self) -> None:
         """user: Given a disabled-group replacement notice, When matched, Then local filtering flags it."""

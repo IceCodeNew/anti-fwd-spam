@@ -69,7 +69,7 @@ DISABLED_GROUP_NOTICE_RE = re.compile(
 _BOT_HANDLE = r"@[A-Za-z0-9_]{2,29}(?i:bot)"
 # Whole-message @bot-only and numeric /start triggers stay out of profile/contact checks.
 BOT_MENTION_ONLY_RE = re.compile(rf"\A\s*{_BOT_HANDLE}(?:\s+{_BOT_HANDLE})*\s*\Z")
-CAMPAIGN_MARKER_RE = re.compile(r"@[A-Za-z0-9_]{5,32}\s+campaign_[0-9]+")
+CAMPAIGN_MARKER_RE = re.compile(r"@[A-Za-z0-9_]{5,32}\s+(?ai:campaign_[0-9]+)")
 START_PAYLOAD_RE = re.compile(rf"\A\s*/start\s+\d+(?:\s+{_BOT_HANDLE}){{2,}}\s*\Z")
 BULK_AD_OFFER_RE = re.compile(r"\A承接广\*告\*戴\*發\uff0c十万精准各行业裙\s+包效果 包效果 @[A-Za-z0-9_]{5,32}\s*\Z")
 
@@ -146,21 +146,30 @@ SPAM_PATTERNS = (
     # Sexual solicitation.
     re.compile(r"(?:极品|新人|童颜|嫩)小?萝莉(?!塔)|(?:萝莉|约炮|包夜|外围|楼凤)(?:上门|包夜|资源)"),
     # Attack services.
-    re.compile(r"(?is)\A(?=.*(?:(?<![a-z])(?:ddos|cc)(?![a-z])|攻击测试))(?=.*攻击)(?=.*(?:接|[打日][死穿]))"),
+    re.compile(
+        r"(?is)\A(?=.*(?:(?<![a-z])(?:ddos|cc)(?![a-z])|攻击测试))(?=.*攻击)"
+        r"(?=.*(?:(?<!\w)接(?:单|攻击|\s*(?:非法\s*)?(?:ddos|cc)(?:\s*/?\s*(?:ddos|cc))*\s*攻击)|[打日][死穿]))"
+    ),
     # Advertising distribution.
-    re.compile(r"广[\W_]{0,2}告[\W_]{0,2}代[\W_]{0,2}发|(?is:\A(?=.*代发)(?=.*(?:24\s*(?:小时|h)|全天)))"),
+    _pair_window(r"需要代发", r"(?i:在线|24\s*(?:小时|h(?:ours?)?)(?![a-z0-9]))", 6),
+    re.compile(r"(?i)广[\W_]{0,2}告[\W_]{0,2}代[\W_]{0,2}发|代发\s*24\s*(?:小时|h(?:ours?)?)(?![a-z0-9])"),
     # Bulk sales and direct-supplier offers.
-    re.compile(r"(?:批量|源头)(?:出售|出手|直出|直发|直卖)"),
+    re.compile(r"(?:批量|源头)(?:出[售手]|直[出发卖])(?:飞机号|账号|接码|手机卡)"),
     # Membership wholesale with price, or USDT activating a duration (not past-tense 开了).
     re.compile(
         r"(?i)会员批发\s*\d+(?:\.\d+)?\s*[u元块]|\d+(?:\.\d+)?\s*(?:[u元块]\s*会员批发|u\s*开\s*(?:\d+\s*个?月|半年|\d+\s*年))"
     ),
     # Income and per-order/photo task recruitment (not past-tense photo talk).
-    re.compile(r"(?s)\A(?=.*(?:洗[米钱]|手\W*速\W*快|[来莱]))(?=.*日\W*[赚收撸入])"),
     re.compile(
-        r"拍(?![了过])[^\n。\uff01\uff1f]{0,4}?(?:收款码|商家码|店铺|门头|私家车|豪车)[^\n。\uff01\uff1f]{0,6}?"
-        r"(?:\d+(?:\s*[-~至到]\s*\d+)?|[一二三四五六七八九壹贰叁肆伍陆柒捌玖][十百千拾佰仟]"
-        r"[一二三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟]*)\s*[元块]?\s*/?\s*一?[单张](?![照片图])"
+        r"(?s)\A(?=.*(?:洗[米钱]|手\W*速\W*快|来搞|莱(?![\u4e00-\u9fff])))"
+        r"(?=.*日\W*[赚收撸入]\W{0,2}(?:上\s*[万千wWkK]|[0-9]|[一二三四五六七八九十百千万]))"
+    ),
+    re.compile(r"(?s)\A(?=.*洗\W{0,2}[米钱])(?=.*一天\W{0,2}[0-9][0-9oO]{2,}(?![0-9oO])\s*(?!克))"),
+    re.compile(
+        r"拍(?![了过])[^\n。\uff01\uff1f]{0,4}?(?:(?:收款码|商家码|店铺|门头|私家车|豪车)[^\n。\uff01\uff1f]{0,6}?"
+        r"(?:\d+(?:\s*[-~至到]\s*\d+)?\s*[元块]\s*/?|\d+\s*/"
+        r"|[一二三四五六七八九壹贰叁肆伍陆柒捌玖][十百千拾佰仟][一二三四五六七八九十百千壹贰叁肆伍陆柒捌玖拾佰仟]*)\s*一?[单张]"
+        r"|(?:收款码|商家码)[^\n。\uff01\uff1f]{0,8}?(?:转你|给你|付你)\s*\d+\s*[元块]?)"
     ),
     # Resource-search lures.
     re.compile(_resource_phrase("限", "[时時]", "免", "[费費]", "看", "禁", "[忌禁]", "[资資]", "源")),
@@ -172,11 +181,29 @@ SPAM_PATTERNS = (
         r"\A\s*(?:保[\W_]{0,2}真[\W_]{0,2}正[\W_]{0,2}品|正[\W_]{0,2}品[\W_]{0,2}保[\W_]{0,2}真)"
         r"[\W_]{0,2}(?:可|支持)?[\W_]{0,2}线[\W_]{0,2}下[\W_]{0,2}验(?:[\W_]{0,2}货)?[\W_]{0,3}\Z"
     ),
-    _pair_window(r"假[钞币]", r"嫖娼|玩妹|赌博|洗钱|交流群|快递|面交|过机|吃喝嫖赌|日常用", 24),
+    _pair_window(r"假[钞币]", r"嫖娼|玩妹|赌博|洗钱|面交|过机|吃喝嫖赌|日常用", 24),
     re.compile(
         r"\A\s*[^\n]{0,8}?(?:花钱|付费)(?:进|加入|买)的[^\n。\uff01\uff1f]{0,12}?频道"
         r"[^\n]{0,4}?现在(?:直接|免费|不用花钱)?(?:进|加入)[了去]?[\uff1f?\uff01!…\s]*\Z"
     ),
-    # Exact phrase.
-    re.compile(r"\A只吸引对的人\Z"),
+    re.compile(
+        r"(?is)\A(?=.*(?:代理.{0,6}招募|欢迎咨询价格|拿货价))"
+        r"(?=.*(?<![A-Za-z0-9._-])(?:https?://)?t\.me/\+[A-Za-z0-9_-]+(?![A-Za-z0-9_/?#.+-]))"
+    ),
+    re.compile(r"(?s)(?:站点|网站).{0,8}打死\s*测试"),
+    re.compile(r"(?s)\A(?=.*跑芬)(?=.*(?:客服|助理|群管|招募|招聘))"),
+    re.compile(r"(?:需要|招[聘募]?|找了?[个人])[^。\uff01\uff1f\n]{0,8}?挣\W{0,2}过年钱的?(?:兄弟|朋友|人)"),
+    re.compile(
+        r"(?s)\A(?=.*[一壹1]\W{0,2}[单丹].{0,8}?(?:捞|赚|挣)\W{0,2}[0-9][0-9oO]+)"
+        r"(?=.*[主烛]\W{0,2}[页业]\W{0,2}[详祥]\W{0,2}[情晴])"
+    ),
+    # Whole-field fragments whose sentence uses stay ordinary.
+    re.compile(
+        r"\A[\W_]*(?:(?:批量|源头)(?:出[售手]|直[出发卖])|群助召个工作|到货[\uff01!]\s*(?i:iphone|苹果)\s*\d+"
+        r"|全能技术扶持|只吸引对的人|(?:详情)?看简介|楼凤|定位找人|全家户籍|司法冻结咨询"
+        r"|手\W{0,2}速\W{0,2}快\W{0,2}来搞|接\s*(?:(?i:ddos|cc|access)\s*)?攻击|(?:(?i:ddos|cc)\s*)?[打日][死穿]目标"
+        r"|(?!主\W{0,2}页\W{0,2}详\W{0,2}情)[主烛]\W{0,2}[页业]\W{0,2}[详祥]\W{0,2}[情晴]"
+        r"|日\W{0,2}[赚收撸入]\W{0,2}(?:上\s*[万千wWkK]|[0-9][0-9oO]*[wWkK千百]?|[一二三四五六七八九十百千万]+)"
+        r"|[一壹1]\W{0,2}[单丹]\W{0,2}捞\W{0,2}[0-9][0-9oO]+)[\W_]*\Z"
+    ),
 )

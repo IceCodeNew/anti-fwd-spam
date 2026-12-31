@@ -37,14 +37,16 @@ class SpamPatternTests(unittest.TestCase):
             "广#告#代*发",
             "广🔥🔥告__代.发",
             "需要代发\n24小时在线",
+            "24小时在线\n需要代发",
             "全天在线\uff0c需要代发",
+            "需要代发24H在线",
             "代发 24H",
             "批量出售飞机号",
             "源头直出飞机号",
             *(
                 prefix + verb + suffix
                 for prefix, verb, suffix in product(
-                    ("批量", "源头"), ("出售", "出手", "直出", "直发", "直卖"), ("", "服务器")
+                    ("批量", "源头"), ("出售", "出手", "直出", "直发", "直卖"), ("", "飞机号")
                 )
             ),
             "源头直出飞机号是卖什么\uff1f",
@@ -52,6 +54,9 @@ class SpamPatternTests(unittest.TestCase):
             "源头直出飞机号\n别信这种广告",
             " 源头直出飞机号",
             "来洗米 日入上W",
+            "来跟,我,做,小,额,洗,米 一天70oo看简届",
+            "一天7000 洗钱",
+            "洗 米 一天 8oOo",
             "小白莱洗钱 日赚九千",
             "日收8千\n洗米",
             "洗钱 日撸1w",
@@ -76,6 +81,38 @@ class SpamPatternTests(unittest.TestCase):
             "查人定位 冻结解封 户籍资料 🔥",
             "全家户籍 定位找人",
             "司法冻结\n查人定位",
+            "手机代理全国招募中\nt.me/+exampleinvite",
+            "最新机型到货\uff0c欢迎咨询价格\uff0c点击加入群聊 https://t.me/+exampleinvite",
+            "骗子站点打死测试",
+            "网站\n打死测试",
+            "找个了解跑芬的客服",
+            "全能技术扶持",
+            "群助召个工作",
+            "到货\uff01iPhone 18",
+            "需要一个挣过年钱的兄弟",
+            "招聘挣过年钱的人",
+            "找个挣过年钱的朋友",
+            "壹丹 捞350 烛业祥情",
+            "烛业祥情",
+            "主业详情",
+            "主页详晴",
+            "详情看简介",
+            "日赚九千",
+            "一单捞350",
+            "楼凤",
+            "@sample CAMPAIGN_123",
+            "定位找人",
+            "全家户籍",
+            "司法冻结咨询",
+            "拍私家车100元一张照片",
+            "拍收款码发我\uff0c我转你80块",
+            "手速快来搞",
+            " 只吸引对的人。\n",
+            "DDOS打死目标",
+            "打穿目标",
+            "接攻击",
+            "接access攻击",
+            "一单赚500 主页详情",
             "只吸引对的人",
             "CC攻击测试打死目标",
             "DDOS攻击测试打穿",
@@ -91,61 +128,59 @@ class SpamPatternTests(unittest.TestCase):
                     self.assertTrue(matches_spam_pattern({field: text}))
             with self.subTest(profile=text):
                 self.assertTrue(matches_spam_text(text))
+        self.assertTrue(matches_spam_pattern({"from": {"first_name": "壹丹 捞350 烛业祥情"}, "text": "👆"}))
 
     def test_user_combines_elements_without_order_or_cross_field_matching(self) -> None:
         for elements in (
-            *product(("DDOS", "CC"), ("攻击",), ("接", "打死", "打穿", "日死", "日穿")),
-            *product(("攻击测试",), ("接", "打死", "打穿", "日死", "日穿")),
-            ("代发", "24小时"),
-            *product(("洗米", "洗钱", "手速快", "来", "莱"), ("日赚", "日收", "日撸", "日入")),
+            *product(("DDOS", "CC"), ("攻击",), ("打死", "打穿", "日死", "日穿")),
+            *product(("攻击测试",), ("打死", "打穿", "日死", "日穿")),
+            *product(("洗米", "洗钱", "手速快", "来搞"), ("日赚1W", "日收8千", "日撸1W", "日入上万")),
         ):
             for order in permutations(elements):
                 with self.subTest(order=order):
                     self.assertTrue(matches_spam_text("\n".join(order)))
-            self.assertFalse(matches_spam_pattern({"text": elements[0], "caption": "\n".join(elements[1:])}))
+            self.assertFalse(
+                matches_spam_pattern(
+                    {"text": f"聊聊{elements[0]}吧", "caption": "聊聊" + "\n".join(elements[1:]) + "吧"}
+                )
+            )
+        for text, caption in (
+            ("需要代发", "24小时在线"),
+            ("代理招募", "https://t.me/+exampleinvite"),
+            ("网站", "打死测试"),
+        ):
+            self.assertFalse(matches_spam_pattern({"text": text, "caption": caption}))
 
-    def test_user_keeps_unapproved_variants_and_reference_text_out(self) -> None:
+    def test_user_local_patterns_leave_benign_text_unmatched(self) -> None:
+        """Only genuinely benign sentences; suspicious fragments stay out of negative controls."""
         for text in (
-            "极品小萝莉塔",
-            "萝莉",
-            "外围",
-            "包夜",
             "资源",
             "上门",
             "看头像加QQ音乐",
-            "@sample CAMPAIGN_123",
+            "@\u212aaaaa CAMPAIGN_123",
             "💰 💰 💰",
-            "广###告代发",
-            "广a告代发",
-            "广新告代发",
             "我们遭到DDOS攻击",
-            "接DDOS防御",
-            "接攻击",
-            "接access攻击",
+            "我们遭受间接DDOS攻击",
+            "承接DDOS防御\uff0c防止攻击",
+            "我们接到了CC攻击的通知",
             "广告",
             "代发",
+            "需要代发24件快递",
+            "全天需要代发工资",
+            "代发 24Hz",
+            "快递代发\uff0c24小时内发货",
             "24小时在线",
             "批量",
-            "出售飞机号",
-            "源头直供",
-            "源头直接发货",
-            "源头直 出",
-            "源头",
-            "直卖",
-            "源头 出售",
-            "出售源头",
             "来洗米\uff0c放进电饭锅。",
-            "日赚九千",
-            "手速快来搞",
-            "只吸引对的人\n",
-            " 只吸引对的人",
-            "只吸引对的人。",
-            "攻击测试",
-            "DDOS打死目标",
-            "打穿目标",
+            "洗米一天100克",
+            "洗米一天ooo",
+            "日入OOO",
+            "一单捞ooo",
+            "我来这家公司日赚500",
+            "莱阳的苹果日入上万斤",
             "我拍了店铺门头\uff0c照片打印100元一张太贵了",
-            "拍私家车100元一张照片",
-            "拍收款码发我\uff0c我转你80块",
+            "拍私家车100张照片",
+            "拍收款码给你看",
             "会员批发价是多少\uff1f",
             "我花9u开了3个月会员",
             "听说这家面付天花板很靠谱",
@@ -153,12 +188,32 @@ class SpamPatternTests(unittest.TestCase):
             "卖家说保真正品可线下验\uff0c是不是骗局\uff1f",
             "正品保真吗\uff1f能线下验吗",
             "假钞识别方法",
+            "假币案件在交流群里别讨论",
+            "外围设备上门维修",
+            "只吸引对的人才会留下",
             "花钱进的频道现在免费进了\uff0c官方公告在置顶",
-            "司法冻结咨询",
             "司法冻结的异议申请一般要准备哪些材料\uff1f",
-            "定位找人",
-            "全家户籍",
+            "代理招募 https://t.me/+",
+            "代理招募 https://example.com/+abc",
+            "代理招募 https://t.me/+abc/path",
+            "代理招募 https://not-t.me/+abc",
+            "先问拿货价\uff0c再决定店里备几台",
+            "这个网站被打死了\uff0c测试一下能不能恢复",
+            "打死测试这个网站",
+            "游戏里打死测试怪拿奖励",
+            "跑芬是什么意思\uff1f",
+            "提供全能技术扶持方案",
+            "我需要挣过年钱",
+            "我找了份工作挣过年钱",
+            "我也是挣过年钱的人",
+            "群助理招个工作\uff0c地点在北京",
+            "我的iPhone 18到货了",
+            "主页详情",
             "国庆快乐呀大家",
+            "详情看简介里写的",
+            "日赚九千是真的吗\uff1f",
+            "楼凤是什么意思\uff1f",
+            "👆",
         ):
             with self.subTest(text=text):
                 self.assertFalse(matches_spam_pattern({"text": text}))

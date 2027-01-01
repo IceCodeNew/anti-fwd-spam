@@ -8,6 +8,10 @@ from __future__ import annotations
 
 MODEL_TIMEOUT_SECONDS = 8
 
+MAX_STICKER_TITLE = 64
+MAX_REVIEW_STICKERS = 200
+MAX_STICKER_SET_BYTES = 524_288
+
 MAX_MODEL_RESPONSE_BYTES = 65_536
 
 # Provider error codes are short identifiers; a longer value is untrusted text and is not logged.

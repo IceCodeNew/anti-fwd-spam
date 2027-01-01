@@ -7,8 +7,11 @@ import json
 import re
 import time
 from enum import Enum, auto
+from functools import partial
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Protocol
+
+from .constants import MAX_STICKER_SET_BYTES
 
 if TYPE_CHECKING:
     import builtins
@@ -121,15 +124,19 @@ async def _request(
     method: str,
     parameters: dict[str, object],
 ) -> tuple[int, bytes]:
+    maximum = MAX_STICKER_SET_BYTES if method == "getStickerSet" else MAX_TELEGRAM_RESPONSE_BYTES
+
     async def send_and_read() -> tuple[int, bytes]:
-        response = await fetcher(
+        bounded = method in {"getFile", "getStickerSet"}
+        send = partial(fetcher, redirect="manual") if bounded else fetcher
+        response = await send(
             f"https://api.telegram.org/bot{token}/{method}",
             method=HTTPMethod.POST,
             headers={"content-type": "application/json"},
             body=json.dumps(parameters, separators=(",", ":")),
         )
-        if method == "getFile":
-            return response.status, await read_bounded_response(response, MAX_TELEGRAM_RESPONSE_BYTES)
+        if bounded:
+            return response.status, await read_bounded_response(response, maximum)
         return response.status, await response.bytes()
 
     try:
@@ -137,7 +144,7 @@ async def _request(
     except Exception as error:
         # Workers fetch can raise a JavaScript exception rather than OSError.
         raise TelegramError(retryable=True) from error
-    if len(body) > MAX_TELEGRAM_RESPONSE_BYTES:
+    if len(body) > maximum:
         raise TelegramError(retryable=True)
     return status, body
 

@@ -116,3 +116,25 @@ test('fail closed on unsafe paths, redirects, invalid bytes and oversized or mis
   assert.equal((await get()).status, 503);
   assert.ok(outboundRequests.every(url => url.startsWith('https://api.telegram.org/') && !url.endsWith('/secret')));
 });
+
+test('a pending private forward retains its version across handle refreshes and rejects a changed still', async () => {
+  await setBindings({ REVIEW_SECRET: secret });
+  const forward = { ...message(120, 42), chat: { id: 42, type: 'private' },
+    forward_origin: { type: 'hidden_user', date: 1, sender_user_name: 'Hidden sender' },
+    sticker: { ...still, type: 'regular', width: 128, height: 64, file_unique_id: 'stable' } };
+  delete forward.text;
+  telegram.send(forward);
+  assert.equal((await dispatch({ update_id: 71, message: forward })).status, 200);
+  const current = { ...forward.sticker };
+  telegram.faults.set('getStickerSet', () => Response.json({ ok: true, result: { ...set, stickers: [current] } }));
+  const { version } = await (await get()).json();
+  assert.match(version, /^[a-f0-9]{64}$/);
+  current.file_id = 'refreshed';
+  const file = { path: 'stickers/refreshed.webp', response: new Response(Buffer.from(images.ordinary, 'base64')) };
+  telegram.files.set(current.file_id, file);
+  assert.deepEqual(await (await image(0, version)).json(), { index: 0, version, image: 'data:image/webp;base64,' + images.ordinary });
+  file.response = new Response(Uint8Array.of(0xff, 0xd8, 0xff));
+  assert.equal((await image(0, version)).status, 503);
+  current.file_unique_id = 'replacement';
+  assert.equal((await image(0, version)).status, 409);
+});

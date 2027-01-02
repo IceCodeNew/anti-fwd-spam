@@ -47,3 +47,7 @@ Keep `constants.py` and `rules.py` free of application imports, update all calle
 ## Behavior and documentation sync
 
 Follow [AGENTS.md](AGENTS.md) for contract changes: update [`docs/behavior.md`](docs/behavior.md) in final-state language (no provider scores or dated notes), add or update boundary tests, sync [`README.md`](README.md) and [`README_zh-Hans.md`](README_zh-Hans.md) when user-facing behavior changes, and keep one canonical home per topic across `docs/`.
+
+## Simplification survey
+
+Before opening a pull request, run the [`deslopify`](.agents/skills/deslopify/SKILL.md) skill as a read-only survey against your diff from merge base to `HEAD`. Use the same skill against upstream `master` for periodic cleanup rounds. Keep surveys read-only, and implement only maintainer-selected findings under the skill's commit, verification, and cleanup rules.

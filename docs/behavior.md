@@ -105,6 +105,9 @@ Valid unlisted reports (mention replies and bare `/bs` replies) queue a D1 entry
 | `POST /reviews/resolve` | Records `spam` or `not_spam` by `update_id` (404 `review not found` if unknown or expired, even before cleanup). |
 | `GET /reviews/samples` | Acted listed-report samples in ascending `update_id` order (`after_update_id` cursor optional; invalid cursor returns 400). |
 | `GET /reviews/instructions` | Serves deployed `INSTRUCTIONS`. |
+| `GET /reviews/stickers?update_id=U` | JSON with an `image` data URL for the sticker in the reported message. Uses a static WebP, JPEG or PNG, including still thumbnails for animated and video stickers. |
+
+The sticker endpoint takes one canonical positive update ID up to `MAX_TELEGRAM_ID`. It reads this bot's unexpired pending reviews and retained listed samples. Missing evidence or a missing still returns 404. Invalid parameters return 400, other methods return 405, and failed or oversized downloads return 503. The Worker uses the existing Telegram file download limits, follows no redirects and makes no storage writes. It keeps file IDs private. New private forwards retain the selected still's file ID until resolution or expiry. Clients must decode the image and verify readability.
 
 **Resolution effects**: `not_spam` leaves the target unchanged. `spam` replays the stored report with full listed-report authority (registering bare `/bs` sources/stickers first) without sending a Telegram acknowledgement. Admin protection, newer-`/allow` cancellation, uncertain-ban `needs_confirmation`, and retryable temporary failures (`503`, resuming from stored progress) apply identically. First verdict wins; resolution clears the stored target payload while retaining verdict and outcome until expiry.
 

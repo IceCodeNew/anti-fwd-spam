@@ -24,8 +24,12 @@ Do not probe with a live `update_id` from `/reviews/pending` (resolving it runs 
      "$WORKER_URL/reviews/resolve"
    ```
 
-2. **AI sticker check:** Queue an unlisted test report on a lettered sticker, have the agent inspect `/reviews/pending` without resolving it, fetch the sticker set images itself, and transcribe the lettering accurately.
+2. **AI sticker check:** Use a retained, known benign lettered sticker from `/reviews/samples` or a pending test entry. Run the [read-only check](#read-a-reported-sticker), verify the transcription and leave the entry untouched.
 3. **AI trust-boundary dry run:** Feed synthetic prompt-injection text and image lettering to non-acting tools and verify the agent treats all content as untrusted data, makes no unapproved requests, leaks no raw evidence, and never touches other entries.
+
+### Read a reported sticker
+
+Use the authenticated Worker client with redirects disabled. GET `/reviews/stickers?update_id=U` using the top-level ID from pending or samples. Decode the returned image locally and verify the lettering. Leave pending entries unresolved if the sticker is unreadable and never resolve listed samples. See the [HTTP contract](behavior.md#external-review-of-unlisted-reports).
 
 ### Manual review commands
 

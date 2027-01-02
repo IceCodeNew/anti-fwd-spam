@@ -7,6 +7,7 @@ import json
 import re
 import time
 from enum import Enum, auto
+from functools import partial
 from http import HTTPMethod, HTTPStatus
 from typing import TYPE_CHECKING, Protocol
 
@@ -122,13 +123,15 @@ async def _request(
     parameters: dict[str, object],
 ) -> tuple[int, bytes]:
     async def send_and_read() -> tuple[int, bytes]:
-        response = await fetcher(
+        bounded = method == "getFile"
+        send = partial(fetcher, redirect="manual") if bounded else fetcher
+        response = await send(
             f"https://api.telegram.org/bot{token}/{method}",
             method=HTTPMethod.POST,
             headers={"content-type": "application/json"},
             body=json.dumps(parameters, separators=(",", ":")),
         )
-        if method == "getFile":
+        if bounded:
             return response.status, await read_bounded_response(response, MAX_TELEGRAM_RESPONSE_BYTES)
         return response.status, await response.bytes()
 

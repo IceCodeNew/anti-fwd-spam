@@ -31,7 +31,7 @@
 ### 可选能力
 
 - **语义分类：** 配置 `MODEL_PROVIDERS` 中任一受支持的密钥（详见[模型服务配置](docs/setup.md#optional-model-provider)），即可使用 GPT-6 Luna Decisions 评估模糊正文、入群资料与含字贴纸。
-- **外部审查接口：** 设置 `REVIEW_SECRET` 后，人工或 AI 审查者可通过 HTTPS 轮询待审队列并提交判定，无需持有 `BOT_TOKEN`（详见[外部审查](docs/operations.md#external-review-of-unlisted-reports)）。
+- **外部审查接口：** 设置 `REVIEW_SECRET` 后，人工或 AI 审查者可通过 HTTPS 轮询待审队列、查看被举报的贴纸并提交判定，无需持有 `BOT_TOKEN`（详见[外部审查](docs/operations.md#external-review-of-unlisted-reports)）。
 
 ## 注意事项
 

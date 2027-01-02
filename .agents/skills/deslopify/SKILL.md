@@ -73,11 +73,11 @@ When the maintainer selects items, branch off `master` (`prek.toml` blocks commi
 
 Follow `AGENTS.md` and `CONTRIBUTING.md` during implementation:
 
-1. Run the local verification gate from `CONTRIBUTING.md`. Prefix toolchain commands with `mise exec --` when `mise` shims are inactive; `npm test` already runs `.wrangler/test-build` via `pretest:e2e`.
-2. Sync `docs/behavior.md`, `README.md`, `README_zh-Hans.md`, and affected `docs/` pages according to `CONTRIBUTING.md`.
-3. Confirm any suspected bug with a focused regression test before presenting it as a fix.
-4. For non-bug cleanups, add tests only when an untested observable regression could slip through.
-5. Remove redundant or white-box tests selected in the round.
+1. Sync `docs/behavior.md`, `README.md`, `README_zh-Hans.md`, and affected `docs/` pages according to `CONTRIBUTING.md`.
+2. Confirm any suspected bug with a focused regression test before presenting it as a fix.
+3. For non-bug cleanups, add tests only when an untested observable regression could slip through.
+4. Remove redundant or white-box tests selected in the round.
+5. Run the local verification gate from `CONTRIBUTING.md`. Prefix toolchain commands with `mise exec --` when `mise` shims are inactive; `npm test` already builds `.wrangler/test-build` via `pretest:e2e`.
 
 **Warning — external network, paid APIs, secrets, and remote D1**: `npm run test:contract` fetches `https://core.telegram.org/bots/api` (and calls `api.telegram.org` when `BOT_TOKEN` is set). Live model checks call paid providers and read `MODEL_PROVIDERS` keys from shell environment variables only, never files, CLI arguments, logs, or PR text. Sanitize fixtures per `docs/decision-checks.md`. If network access or credentials are unavailable, report those checks as skipped. Skipped live tests and Worker fake scores never validate semantic accuracy or provider compatibility. Keep D1, cold-start, and bundle measurements local (Miniflare or `--dry-run`), and never deploy or run `--remote` D1 commands without explicit maintainer approval.
 
@@ -88,4 +88,4 @@ Match extra verification to the claim:
 - **D1 round-trip, cold-start, or bundle-size claims**: Compare immediately before and after the relevant commit using the same build and runtime setup so drift does not skew results.
 - **Storage changes**: Keep `migrations/` forward-compatible with existing production rows.
 
-Remove temporary ignored build output (`.wrangler/test-build`) and any untracked scratch files directly before finishing. Do not run `git clean -fdx`, because it deletes `.venv/` and `node_modules/`. Record performance or live-model measurements and their limits in the PR rather than in `docs/`. Return the PR, commit list, and validation results (including any skipped checks) for review.
+Remove temporary ignored build output (`.wrangler/test-build`) and any untracked scratch files directly before finishing. Do not run `git clean -fdx`, because it deletes `.venv/` and `node_modules/`. Record performance or live-model measurements and their limits in the PR rather than in `docs/`. Return the branch or PR, commit list, and validation results (including any skipped checks) for review.

@@ -12,14 +12,14 @@ from urllib.parse import parse_qs, urlsplit
 
 from workers import Request, Response, WorkerEntrypoint, fetch
 
-from anti_fwd_spam.constants import MAX_REVIEW_STICKERS, MAX_TELEGRAM_ID, MODEL_PROVIDERS
+from anti_fwd_spam.constants import MAX_TELEGRAM_ID, MODEL_PROVIDERS
 from anti_fwd_spam.evidence import EvidenceError, ReportStore
-from anti_fwd_spam.model import ModelConfig
+from anti_fwd_spam.model import ModelConfig, sticker_image
 from anti_fwd_spam.moderation import AppResponse, Moderator
 from anti_fwd_spam.policy import Config, ConfigError
-from anti_fwd_spam.review_stickers import read_stickers, review_set_name
 from anti_fwd_spam.rules import INSTRUCTIONS
 from anti_fwd_spam.tasks import ModelTasks
+from anti_fwd_spam.telegram import TELEGRAM_TIMEOUT_SECONDS
 
 MAX_UPDATE_BYTES = 1_048_576
 MAX_REVIEW_BODY_BYTES = 4_096
@@ -212,48 +212,24 @@ def _review_instructions(request: Request) -> Response:
     return _json_response(200, {"instructions": INSTRUCTIONS})
 
 
-def _sticker_query(raw: str) -> tuple[int, int | None, str | None] | None:
-    try:
-        query = parse_qs(raw, keep_blank_values=True, max_num_fields=3, strict_parsing=True)
-    except ValueError:
-        return None
-    if query.keys() not in ({"update_id"}, {"update_id", "index", "version"}) or any(
-        len(v) != 1 for v in query.values()
-    ):
-        return None
-    raw_id = query["update_id"][0]
-    if not re.fullmatch(r"[1-9][0-9]{0,15}", raw_id) or int(raw_id) > MAX_TELEGRAM_ID:
-        return None
-    index = version = None
-    if "index" in query:
-        raw_index, version = query["index"][0], query["version"][0]
-        if (
-            not re.fullmatch(r"0|[1-9][0-9]{0,2}", raw_index)
-            or int(raw_index) >= MAX_REVIEW_STICKERS
-            or not re.fullmatch(r"[0-9a-f]{64}", version)
-        ):
-            return None
-        index = int(raw_index)
-    return int(raw_id), index, version
-
-
 async def _review_stickers(request: Request, moderator: Moderator) -> Response:
-    """The request selects evidence and position only. Telegram alone supplies file handles."""
     if request.method is not HTTPMethod.GET:
         return _json_response(405, {"error": "method not allowed"})
-    params = _sticker_query(urlsplit(request.url).query)
-    if params is None:
-        return _json_response(400, {"error": "invalid sticker request"})
-    update_id, index, version = params
+    match = re.fullmatch(r"update_id=([1-9][0-9]{0,15})", urlsplit(request.url).query)
+    if match is None or (update_id := int(match[1])) > MAX_TELEGRAM_ID:
+        return _json_response(400, {"error": "invalid update_id"})
     try:
-        review = await moderator.store.review(moderator.actions.bot_id, update_id, int(time.time()))
+        file_id = await moderator.review_sticker_file(update_id)
     except EvidenceError:
         return _json_response(503, {"error": "review storage unavailable"})
-    name = review_set_name(review)
-    if not name:
+    if not file_id:
         return _json_response(404, {"error": "review sticker not found"})
-    status, body = await read_stickers(moderator.fetcher, moderator.config.bot_token, name, index, version)
-    return _json_response(status, body)
+    image = await sticker_image(
+        moderator.fetcher, moderator.config.bot_token, file_id, deadline=time.time() + TELEGRAM_TIMEOUT_SECONDS
+    )
+    if image is None:
+        return _json_response(503, {"error": "sticker image unavailable"})
+    return _json_response(200, {"image": image})
 
 
 async def _review_list(request: Request, moderator: Moderator, path: str) -> Response:

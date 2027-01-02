@@ -24,16 +24,12 @@ Do not probe with a live `update_id` from `/reviews/pending` (resolving it runs 
      "$WORKER_URL/reviews/resolve"
    ```
 
-2. **AI sticker check:** Use a retained, known benign lettered sticker from `/reviews/samples` or a pending test entry. Run the [read-only check](#read-a-sticker-set), verify the transcription and leave the entry untouched.
+2. **AI sticker check:** Use a retained, known benign lettered sticker from `/reviews/samples` or a pending test entry. Run the [read-only check](#read-a-reported-sticker), verify the transcription and leave the entry untouched.
 3. **AI trust-boundary dry run:** Feed synthetic prompt-injection text and image lettering to non-acting tools and verify the agent treats all content as untrusted data, makes no unapproved requests, leaks no raw evidence, and never touches other entries.
 
-### Read a sticker set
+### Read a reported sticker
 
-Use the same authenticated Worker client with redirects disabled and `X-Review-Secret` scoped to the configured Worker. No Telegram credentials are needed by the client. See the [HTTP contract](behavior.md#external-review-of-unlisted-reports) for bounds and status codes.
-
-1. Copy only the top-level `update_id` from pending or samples. GET `/reviews/stickers?update_id=U`. Keep the title, total and version in the private review environment. A nonempty `missing` means the set is incomplete.
-2. For each index from 0 to total minus one, sequentially GET `/reviews/stickers?update_id=U&index=I&version=V`. Check the returned version and index, decode the image data URL locally, and inspect the lettering. Never fetch embedded links or print image data or credentials.
-3. Recheck the manifest version after the last image. On 409 or a changed version, discard the batch and restart on the next pass. Require every index to decode and be legible. Leave incomplete pending reports unresolved and retry transient failures next pass. Never resolve listed samples. This smoke check uses GET only and requires no new report.
+Use the authenticated Worker client with redirects disabled. GET `/reviews/stickers?update_id=U` using the top-level ID from pending or samples. Decode the returned image locally and verify the lettering. Leave pending entries unresolved if the sticker is unreadable and never resolve listed samples. See the [HTTP contract](behavior.md#external-review-of-unlisted-reports).
 
 ### Manual review commands
 

@@ -285,6 +285,7 @@ def _review_item(review: PendingReview) -> dict[str, object]:
     if payload:
         # Reviews queued before per-sender thresholds used the default cutoff.
         payload.setdefault("spam_threshold", SPAM_THRESHOLD)
+        payload.pop("sticker_file_id", None)
     return {
         "update_id": review.update_id,
         "chat_id": review.chat_id,
@@ -751,6 +752,8 @@ class Moderator:
             update, target_info, target, source_id=None, sticker=None, spam_threshold=SPAM_THRESHOLD, kind="dm_sample"
         )
         payload["submitter"] = "listed" if self.reporting.authorized(update) else "unlisted"
+        if file_id := sticker_file_id(target):
+            payload["sticker_file_id"] = file_id
         now = int(time.time())
         await self.store.enqueue_review(self.actions.bot_id, _pending_review_row(update, target_info, payload, now))
         tasks = ModelTasks(self.store, self.actions.bot_id)
@@ -838,6 +841,24 @@ class Moderator:
             self.actions.bot_id, int(time.time()), limit, after_update_id=after_update_id
         )
         return [{**_review_item(sample), "outcome": sample.outcome} for sample in samples]
+
+    async def review_sticker_file(self, update_id: int) -> str | None:
+        """Resolve only the current sticker on the retained review target."""
+        bot_id = self.actions.bot_id
+        review = await self.store.review(bot_id, update_id, int(time.time()))
+        if review is None or not review.payload_json:
+            return None
+        payload = _parse_json_dict(review.payload_json)
+        if payload.get("kind") == "dm_sample":
+            file_id = payload.get("sticker_file_id")
+            return file_id if review.resolved_at is None and isinstance(file_id, str) else None
+        raw = await self.store.report_json(bot_id, update_id)
+        try:
+            update = parse_update(raw) if raw is not None else None
+        except (TypeError, ValueError, RecursionError):
+            return None
+        reply = _group_reply(update) if update is not None and update.chat_id == review.chat_id else None
+        return sticker_file_id(reply[0]) if reply is not None and reply[1] == review.target_message_id else None
 
     async def _report_listed(self, update: TelegramUpdate) -> AppResponse:
         """Apply a listed reporter's reply report and keep it as a rule-learning sample."""

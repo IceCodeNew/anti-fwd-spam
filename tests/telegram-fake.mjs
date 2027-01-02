@@ -81,12 +81,8 @@ export class Telegram {
       assert.equal(request.headers.get('content-type'), 'application/json');
       assert.ok(url.pathname.startsWith(`/bot${token}/`));
       const method = url.pathname.slice(`/bot${token}/`.length);
-      assert.ok(['deleteMessage', 'deleteMessages', 'getChatMember', 'restrictChatMember', 'banChatMember', 'unbanChatMember', 'getChat', 'getFile', 'getStickerSet', 'sendMessage'].includes(method));
+      assert.ok(['deleteMessage', 'deleteMessages', 'getChatMember', 'restrictChatMember', 'banChatMember', 'unbanChatMember', 'getChat', 'getFile', 'sendMessage'].includes(method));
       const params = await request.json();
-      if (method === 'getStickerSet') {
-        assert.deepEqual(params, { name: 'test_set' });
-        return this.faults.get(method)();
-      }
       if (method === 'getFile') {
         assert.equal(typeof params.file_id, 'string');
         const file = this.files.get(params.file_id);

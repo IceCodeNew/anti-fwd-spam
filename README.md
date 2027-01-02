@@ -31,7 +31,7 @@ Test in a disposable supergroup before adding the bot to production groups.
 ### Optional capabilities
 
 - **Semantic classification:** Configure any supported key in `MODEL_PROVIDERS` ([setup](docs/setup.md#optional-model-provider)) to score ambiguous text, joining profiles, and lettered stickers with GPT-6 Luna Decisions.
-- **External review API:** Set `REVIEW_SECRET` to let a human or AI reviewer poll pending reports, inspect sticker sets and submit verdicts over HTTPS without holding `BOT_TOKEN` ([operations](docs/operations.md#external-review-of-unlisted-reports)).
+- **External review API:** Set `REVIEW_SECRET` to let a human or AI reviewer poll pending reports, inspect reported stickers and submit verdicts over HTTPS without holding `BOT_TOKEN` ([operations](docs/operations.md#external-review-of-unlisted-reports)).
 
 ## Caveats
 

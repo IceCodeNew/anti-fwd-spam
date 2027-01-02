@@ -19,7 +19,7 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "ruff", specifier = "==0.17.7" },
-    { name = "workers-py", specifier = "==1.17.10" },
+    { name = "workers-py", specifier = "==1.17.11" },
     { name = "workers-runtime-sdk", specifier = "==1.9.7" },
 ]
 
@@ -156,7 +156,7 @@ wheels = [
 
 [[package]]
 name = "workers-py"
-version = "1.17.10"
+version = "1.17.11"
 source = { registry = "https://pypi.flatt.tech/simple/" }
 dependencies = [
     { name = "click" },
@@ -167,9 +167,9 @@ dependencies = [
     { name = "uv" },
     { name = "workers-runtime-sdk" },
 ]
-sdist = { url = "https://pypi.flatt.tech/files/packages/ea/4e/a76e2d027512f1657de902b8e674bb444698eff35a6598eb31e0a1ce6bd5/workers_py-1.17.10.tar.gz", hash = "sha256:6fde373f12bcdce89c5b9a5a0447ae9b8fb2e44bf137962bf6eacf7a535370a9", size = 78624, upload-time = "2026-12-08T01:54:04.129Z" }
+sdist = { url = "https://pypi.flatt.tech/files/packages/b7/ec/46a8e9d6d0a35cbbb58e0ad7f04f7c42ace615d6d992fa1e79a9a987eed3/workers_py-1.17.11.tar.gz", hash = "sha256:e695795d2fa2127158dbc668c318cbdbdec5b8ecfe72b10d668bf901b0c99266", size = 78865, upload-time = "2026-12-30T07:42:15.811Z" }
 wheels = [
-    { url = "https://pypi.flatt.tech/files/packages/64/cf/04284f27779447e11e1f991c49272192fec09c8db301079f59474c2f475f/workers_py-1.17.10-py3-none-any.whl", hash = "sha256:e198e4b4041b46099134f469f599f5327751edc7c02810b97137cb484c48afd1", size = 19446, upload-time = "2026-12-08T01:54:03.026Z" },
+    { url = "https://pypi.flatt.tech/files/packages/8c/55/d57f20e4a17e024600a4cf0e9b4903183666821b8c0e168a9a3f13a731d9/workers_py-1.17.11-py3-none-any.whl", hash = "sha256:450e99c02695b5c0e16a85fc482c403c12323029fa5fc7f2231c679ed07d41c3", size = 19489, upload-time = "2026-12-30T07:42:14.624Z" },
 ]
 
 [[package]]

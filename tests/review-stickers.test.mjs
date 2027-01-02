@@ -24,13 +24,15 @@ test('only a valid retained ID can request a sticker', async () => {
     assert.equal((await get(query)).status, 400);
   }
   assert.equal((await get()).status, 404);
+  assert.deepEqual(outboundRequests, []);
   for (const id of [71, 72]) {
     const target = { ...message(id + 10), reply_to_message: { ...message(60), sticker } };
     if (id === 72) target.sticker = { ...sticker, is_animated: true };
     const update = report(target);
     update.update_id = id;
     update.message.from = message(82, 42).from;
-    assert.equal((await dispatch(update)).status, 200);
+    assert.equal(await (await dispatch(update)).text(), 'report recorded');
+    assert.ok(await database.prepare('SELECT 1 FROM pending_reviews WHERE update_id = ?').bind(id).first());
     outboundRequests.length = 0;
     assert.equal((await get('update_id=' + id)).status, 404);
     assert.deepEqual(outboundRequests, []);
@@ -56,7 +58,9 @@ for (const listed of [false, true]) {
     assert.deepEqual(outboundRequests.map(url => new URL(url).pathname.split('/').at(-1)), ['getFile', 'still.webp']);
     assert.deepEqual(await row(), before);
     telegram.files.get(sticker.file_id).response = Response.redirect('https://example.invalid/');
-    assert.equal((await get()).status, 503);
+    const redirected = await get();
+    assert.equal(redirected.status, 503);
+    assert.deepEqual(await redirected.json(), { error: 'sticker image unavailable' });
     assert.ok(outboundRequests.every(url => new URL(url).hostname === 'api.telegram.org'));
     await database.prepare('UPDATE pending_reviews SET expires_at = 1').run();
     assert.equal((await get()).status, 404);
